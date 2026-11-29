@@ -240,7 +240,9 @@ verify_sha256() { # <file> <expected-sha256>; sha256sum (Linux) or shasum (macOS
     checkfile="$(mktemp)"
     printf '%s  %s\n' "$expected" "$file" > "$checkfile"
     if command -v sha256sum >/dev/null; then
-        sha256sum -c --status "$checkfile"
+        # Plain -c, output discarded: GNU's quiet flag is --status, busybox's (Alpine)
+        # is -s, and each rejects the other's — read as a mismatch on every download.
+        sha256sum -c "$checkfile" >/dev/null 2>&1
     elif command -v shasum >/dev/null; then
         shasum -a 256 -c -s "$checkfile"
     else

@@ -61,6 +61,23 @@ expect_pass "sha256sum match" "$linux" "$GOOD"
 expect_reject "sha256sum mismatch" "$linux" "$BAD"
 expect_reject "empty expected hash" "$linux" ""
 
+# ── busybox sha256sum (Alpine containers) ──────────────────────────
+# busybox knows -c/-s/-w only and rejects every long option; GNU knows only
+# --status. `-c --status` exited 1 there, so every rtk download on Alpine was
+# reported as a SHA-256 mismatch. The shim mimics that option set.
+real_sha256sum="$(command -v sha256sum)"
+busybox="$(tool_path busybox)"
+cat > "$busybox/sha256sum" <<EOF
+#!/bin/sh
+for arg in "\$@"; do
+    case "\$arg" in --*) echo "sha256sum: unrecognized option '\$arg'" >&2; exit 1 ;; esac
+done
+exec $real_sha256sum "\$@"
+EOF
+chmod +x "$busybox/sha256sum"
+expect_pass "busybox sha256sum match" "$busybox" "$GOOD"
+expect_reject "busybox sha256sum mismatch" "$busybox" "$BAD"
+
 # ── shasum only (macOS) ────────────────────────────────────────────
 macos="$(tool_path macos shasum)"
 expect_pass "shasum match" "$macos" "$GOOD"
@@ -73,4 +90,4 @@ result="$(verify_under "$none" "$GOOD")"
 [[ "$result" == *"WARN: neither sha256sum nor shasum found; cannot verify rtk download"* ]] \
     || fail "no hash tool must say why, got: $result"
 
-printf 'PASS: verify_sha256 matches/rejects via sha256sum and shasum, fails closed without either\n'
+printf 'PASS: verify_sha256 matches/rejects via sha256sum (GNU, busybox) and shasum, fails closed without either\n'
