@@ -56,8 +56,21 @@ const state = sharedState<SharedState>(STATE_KEY, () => ({
 	busyGroups: new Map(),
 }));
 
-/** Session teardown: drop child records and busy-latch counters (see subagent.ts). */
+/**
+ * Session teardown: dispose the live children, drop their records and the
+ * busy-latch counters (see subagent.ts). Dispose, not just forget: a forgotten
+ * child keeps pi's cache warmer (default mode "idle") sending billed refreshes
+ * for up to 30 min and appending `usage` entries to its session file — a second
+ * writer once a resume_id reopens that file. Evicted children are disposed already.
+ */
 export function resetChildState(): void {
+	for (const record of state.liveChildren.values()) {
+		try {
+			record.session.dispose();
+		} catch {
+			// Best-effort, like eviction: one throwing dispose must not strand the rest.
+		}
+	}
 	state.liveChildren.clear();
 	state.evicted.clear();
 	state.reopening.clear();
