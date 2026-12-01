@@ -138,9 +138,8 @@ async function evict(ctx: ExtensionContext, id: string) {
 /** Child session files in the session dir (agent-runs.jsonl excluded). */
 const sessionFiles = () => readdirSync(SESSION_DIR).filter((n) => n.endsWith(".jsonl") && n !== "agent-runs.jsonl");
 
-/** Drop all children, disposing their sessions (open handles), like a pi restart. */
+/** Drop all children like a pi restart; resetChildState disposes their sessions (open handles). */
 function restart() {
-	for (const record of liveChildren.values()) record.session.dispose();
 	resetChildState();
 }
 
