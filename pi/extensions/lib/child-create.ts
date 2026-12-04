@@ -2,6 +2,7 @@
 // the session manager, the parent's model runtime and `-ne -e` extension set, and
 // the child-session ALS scope its extensions load and bind in.
 import { existsSync } from "node:fs";
+import { dirname } from "node:path";
 import {
 	type AgentSession,
 	createAgentSession,
@@ -171,11 +172,17 @@ function childSettingsManager(ctx: ExtensionContext, cwd: string, agentDir: stri
 	return SettingsManager.create(cwd, agentDir, { projectTrusted: ctx.isProjectTrusted?.() ?? false });
 }
 
-/** A fresh session manager, or the saved one of `sessionFile` (ReopenError when unreadable). */
+/**
+ * A fresh session manager, or the saved one of `sessionFile` (ReopenError when unreadable).
+ * The reopened one is told its file's folder as session dir: since pi 1.8.0
+ * SessionManager.open(file) alone reports the cwd's DEFAULT dir instead, and a
+ * reopened child under a custom session dir (PI_CODING_AGENT_SESSION_DIR) then
+ * wrote its agent-runs.jsonl rows into another index than its spawn row.
+ */
 function openSessionManager(cwd: string, sessionFile: string | undefined): SessionManager {
 	try {
 		return sessionFile
-			? SessionManager.open(sessionFile)
+			? SessionManager.open(sessionFile, dirname(sessionFile))
 			: SessionManager.create(cwd, process.env.PI_CODING_AGENT_SESSION_DIR);
 	} catch (error) {
 		if (!sessionFile) throw error;

@@ -156,7 +156,7 @@ async function makeCtx(script: ScriptedStep[], calls: CapturedCall[]): Promise<E
 		})();
 		return stream;
 	};
-	const parentModel = getModel("anthropic", "claude-sonnet-4-5")!;
+	const parentModel = getModel("anthropic", "claude-opus-4-5")!;
 	return {
 		cwd: dir,
 		model: parentModel,

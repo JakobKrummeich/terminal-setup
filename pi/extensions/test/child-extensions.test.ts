@@ -154,7 +154,7 @@ async function makeCtx(calls: ChildCall[]): Promise<ExtensionContext> {
 	};
 	return {
 		cwd: dir,
-		model: getModel("anthropic", "claude-sonnet-4-5")!,
+		model: getModel("anthropic", "claude-opus-4-5")!,
 		thinkingLevel: "off",
 		modelRegistry: { runtime, find: () => undefined, isUsingOAuth: () => false },
 		// A failed extension load would otherwise only be notified and swallowed,

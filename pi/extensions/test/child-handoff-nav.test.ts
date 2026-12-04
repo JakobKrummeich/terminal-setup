@@ -304,7 +304,7 @@ async function makeCtx(script: ScriptedStep[]): Promise<ExtensionContext> {
 	};
 	return {
 		cwd: dir,
-		model: getModel("anthropic", "claude-sonnet-4-5")!,
+		model: getModel("anthropic", "claude-opus-4-5")!,
 		thinkingLevel: "off",
 		modelRegistry: { runtime, find: () => undefined, isUsingOAuth: () => false },
 	} as unknown as ExtensionContext;
