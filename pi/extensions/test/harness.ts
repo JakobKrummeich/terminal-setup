@@ -116,7 +116,9 @@ export interface TestSessionOptions {
 	retry?: { enabled?: boolean; maxRetries?: number; baseDelayMs?: number };
 	/**
 	 * Session model as `[provider, modelId]` from pi's catalog (default
-	 * anthropic/claude-sonnet-4-5: no native mid-conversation tool changes).
+	 * anthropic/claude-opus-4-5: a 200k window, no native mid-conversation
+	 * tool changes — and still listed: pi 1.8.0 dropped claude-sonnet-4-5, the
+	 * default until then, from the catalog).
 	 */
 	model?: [provider: string, modelId: string];
 	/**
@@ -180,7 +182,7 @@ export async function createTestSession(options: TestSessionOptions): Promise<Te
 		authPath: path.join(dir, "auth.json"),
 		modelsPath: path.join(dir, "models.json"),
 	});
-	const [provider, modelId] = options.model ?? ["anthropic", "claude-sonnet-4-5"];
+	const [provider, modelId] = options.model ?? ["anthropic", "claude-opus-4-5"];
 	modelRuntime.setRuntimeApiKey(provider, "test-key-not-used");
 	const model = getModel(provider as any, modelId as any);
 	if (!model) throw new Error(`test model not found: ${provider}/${modelId}`);

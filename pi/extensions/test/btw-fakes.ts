@@ -27,7 +27,7 @@ export function assistantMessage(
 		content: typeof content === "string" ? [{ type: "text", text: content }] : content,
 		api: "anthropic-messages",
 		provider: "anthropic",
-		model: "claude-sonnet-4-5",
+		model: "claude-opus-4-5",
 		usage: {
 			input: 1,
 			output: 1,

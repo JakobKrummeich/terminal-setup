@@ -42,7 +42,7 @@ import { at } from "./assert-helpers.ts";
 
 // --- resolveExplorerConfig (pure) ---
 
-const parentModel = getModel("anthropic", "claude-sonnet-4-5")!;
+const parentModel = getModel("anthropic", "claude-opus-4-5")!;
 const fastModel = getModel("anthropic", "claude-haiku-4-5")!;
 
 /** Registry stub: knows exactly one (provider, modelId) pair. */
@@ -61,7 +61,7 @@ test("resolveExplorerConfig: unset env → parent model with loud setup warning"
 	assert.equal(config.thinkingLevel, "low");
 	assert.equal(config.warnings.length, 1);
 	assert.match(at(config.warnings, 0), /WARNING: no dedicated explorer model configured/);
-	assert.match(at(config.warnings, 0), /anthropic\/claude-sonnet-4-5/);
+	assert.match(at(config.warnings, 0), /anthropic\/claude-opus-4-5/);
 	assert.equal(config.parentFallbackWarning, config.warnings[0]);
 });
 

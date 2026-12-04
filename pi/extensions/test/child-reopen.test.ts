@@ -109,7 +109,7 @@ async function makeCtx(rootSid: string, calls: string[] = []): Promise<Extension
 	};
 	return {
 		cwd: dir,
-		model: getModel("anthropic", "claude-sonnet-4-5")!,
+		model: getModel("anthropic", "claude-opus-4-5")!,
 		thinkingLevel: "off",
 		// Real lookups: a reopened child resolves its saved model through the registry.
 		modelRegistry: {
@@ -179,6 +179,25 @@ test("evicted child is reopened: history in context, same file grows, record fie
 		assert.ok(reopened.elapsedMs >= elapsedBefore, "elapsed time is cumulative");
 		assert.equal((resumed.details as { turns: number }).turns, 2);
 		assert.equal(reopened.session.sessionName, `explorer#${id}`, "persisted session name kept");
+	} finally {
+		restart();
+	}
+});
+
+// pi 1.8.0: SessionManager.open(file) without a session dir reports the cwd's
+// default dir, no longer the file's folder. Under a custom session dir (as here)
+// a reopened child then wrote its rows into another agent-runs.jsonl.
+test("a reopened child's run rows land in the index that holds its spawn row", async () => {
+	const ctx = await makeCtx("root-rows");
+	try {
+		const id = idOf(await run(ctx, "rows original"));
+		const sid = liveChildren.get(id)!.sid;
+		await evict(ctx, id);
+		const resumed = await run(ctx, "rows resumed", { resume_id: id });
+		assert.equal(errorOf(resumed), undefined, resultText(resumed));
+		const rows = readRuns(SESSION_DIR).filter((e) => e.sid === sid);
+		assert.equal(rows.filter((e) => e.event === "spawn").length, 1, "the spawn row is in this index");
+		assert.equal(rows.filter((e) => e.event === "finish").length, 2, "one finish row per run: original and resumed");
 	} finally {
 		restart();
 	}
@@ -438,7 +457,7 @@ test("resume landing right after a reopen inserts its record gets child_running;
 
 test("reopened child keeps its own model and thinking level, not the parent's current ones", async () => {
 	const ctx = await makeCtx("root-model");
-	const modelA = getModel("anthropic", "claude-sonnet-4-5")!;
+	const modelA = getModel("anthropic", "claude-opus-4-5")!;
 	const modelB = getModel("anthropic", "claude-haiku-4-5")!;
 	const parent = ctx as unknown as { model: typeof modelA; thinkingLevel: string; modelRegistry: { find: unknown } };
 	parent.model = modelA;

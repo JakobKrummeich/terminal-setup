@@ -304,7 +304,7 @@ test("agent-dash writes a session-start row for the main session", async () => {
 
 // --- child-session writers (real runChildTool, scripted LLM) -----------------
 
-const parentModel = getModel("anthropic", "claude-sonnet-4-5")!;
+const parentModel = getModel("anthropic", "claude-opus-4-5")!;
 
 /**
  * Fake ExtensionContext with a scripted model stream (explore.test.ts pattern)

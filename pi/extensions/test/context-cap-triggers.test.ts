@@ -280,7 +280,7 @@ test("mid-session model switch moves the soft cap: no demand at 1M, demand at 20
 	const sessionId = t.session.sessionManager.getSessionId();
 	try {
 		// Pin the 1M window here instead of trusting pi-ai's catalog: 1.2.0 cut the
-		// harness model (claude-sonnet-4-5) from 1M to 200k, which broke this test.
+		// then harness model (claude-sonnet-4-5) from 1M to 200k, which broke this test.
 		assert.ok(t.session.model, "harness model precondition");
 		await t.session.setModel({ ...t.session.model, contextWindow: 1_000_000 });
 		assert.equal(t.session.model?.contextWindow, 1_000_000, "1M window in force");
