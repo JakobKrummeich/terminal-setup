@@ -48,7 +48,7 @@ printf '%s\n' \
     'other() { :; }' \
     "PROMPT_COMMAND=other; . '$WSSTATE'; PROMPT_COMMAND=\"\$PROMPT_COMMAND;other\"; . '$WSSTATE'; __ws_emit() { echo \"\$1\" >> '$log'; }" \
     'true' \
-    | env -u PROMPT_COMMAND -u bash_preexec_imported -u __bp_imported bash --norc --noprofile -i >/dev/null 2>&1 || true
+    | env -u PROMPT_COMMAND -u bash_preexec_imported -u __bp_imported HISTFILE="$FIXTURE/history" bash --norc --noprofile -i >/dev/null 2>&1 || true
 emits="$(tr '\n' ' ' < "$log")"
 [ "$emits" = "idle busy idle " ] || fail "interactive bash: expected 'idle busy idle ', got '$emits'"
 
