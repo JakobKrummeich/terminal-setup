@@ -67,11 +67,21 @@ elif [ -n "${BASH_VERSION:-}" ]; then
         pc+=(__ws_prompt)
         PROMPT_COMMAND=("${pc[@]}")
       else
+        # Same as the array form: drop every __ws_prompt entry, then append one.
+        # Leaving an existing entry in place broke a re-sourced .bashrc whose
+        # earlier line appends to PROMPT_COMMAND again ("X;__ws_prompt;X"):
+        # the pane then showed busy at every idle prompt.
         # shellcheck disable=SC2178,SC2128 # string form only: the array form was handled above
-        case ";${PROMPT_COMMAND:-};" in
-          *";__ws_prompt;"*) ;;
-          *) PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND;}__ws_prompt" ;;
-        esac
+        local rest=";${PROMPT_COMMAND:-};"
+        while [[ "$rest" == *";__ws_prompt;"* ]]; do
+          rest="${rest/;__ws_prompt;/;}"
+        done
+        rest="${rest#;}"
+        rest="${rest%;}"
+        # Drop trailing ';'/whitespace so the join below never yields ';;'.
+        while [[ "$rest" == *[[:space:]\;] ]]; do rest="${rest%?}"; done
+        # shellcheck disable=SC2178 # string form, as above
+        PROMPT_COMMAND="${rest:+$rest;}__ws_prompt"
       fi
     }
 
