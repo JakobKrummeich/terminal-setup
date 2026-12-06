@@ -35,6 +35,10 @@ expect "string, re-sourced after another append" \
     'declare -- PROMPT_COMMAND="a;b;__ws_prompt"'
 expect "string, ours first and duplicated" 'PROMPT_COMMAND="__ws_prompt;a;__ws_prompt;__ws_prompt;b"; . "$WSSTATE"' \
     'declare -- PROMPT_COMMAND="a;b;__ws_prompt"'
+expect "string, trailing empty segment after ours" 'PROMPT_COMMAND="a;__ws_prompt;"; . "$WSSTATE"' \
+    'declare -- PROMPT_COMMAND="a;__ws_prompt"'
+expect "string, trailing separator before ours" 'PROMPT_COMMAND="a; "; . "$WSSTATE"' \
+    'declare -- PROMPT_COMMAND="a;__ws_prompt"'
 expect "array, re-sourced after another append" \
     'PROMPT_COMMAND=(a); . "$WSSTATE"; PROMPT_COMMAND+=(b); . "$WSSTATE"' \
     'declare -a PROMPT_COMMAND=([0]="a" [1]="b" [2]="__ws_prompt")'

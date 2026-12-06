@@ -78,6 +78,8 @@ elif [ -n "${BASH_VERSION:-}" ]; then
         done
         rest="${rest#;}"
         rest="${rest%;}"
+        # Drop trailing ';'/whitespace so the join below never yields ';;'.
+        while [[ "$rest" == *[[:space:]\;] ]]; do rest="${rest%?}"; done
         # shellcheck disable=SC2178 # string form, as above
         PROMPT_COMMAND="${rest:+$rest;}__ws_prompt"
       fi
