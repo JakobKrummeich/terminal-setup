@@ -394,10 +394,9 @@ nesting at one layer (structural, not a counter — nothing to configure).
   For per-machine setup, create `~/.pi/agent/extensions/explorer-models.json`
   (`{ "candidates": ["provider/modelId", ...] }`) or set `PI_EXPLORER_MODEL`.
   Do not commit this file: providers and credentials differ by environment. The first
-  candidate present in local model registry whose provider has auth configured wins (pi's
-  catalog lists models of providers you have no credentials for); this is selection, not
-  request-failure failover. Precedence: env var → local candidates → parent model. Missing or broken
-  config warns in both TUI and tool result. See `docs/explorer-setup.md`.
+  candidate present in local model registry whose provider has auth configured wins; this
+  is selection, not request-failure failover. Precedence: env var → local candidates →
+  parent model. Missing or broken config warns in both TUI and tool result. See `docs/explorer-setup.md`.
 
 ## Tests
 
