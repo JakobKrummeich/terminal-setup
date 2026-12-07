@@ -76,7 +76,7 @@ export interface ExplorerConfig {
 	parentFallbackWarning: string | undefined;
 }
 
-type ModelRegistry = Pick<ExtensionContext["modelRegistry"], "find">;
+type ModelRegistry = Pick<ExtensionContext["modelRegistry"], "find" | "hasConfiguredAuth">;
 
 const EXPLORER_CONFIG_PATH = "~/.pi/agent/extensions/explorer-models.json";
 const EXPLORER_SETUP_DOC = "docs/explorer-setup.md";
@@ -89,7 +89,7 @@ function parentFallbackWarning(parentModel: ChildModel | undefined): string {
 /**
  * Machine-local model preference list. Do not commit this file: providers and
  * credentials differ by environment. Schema: { "candidates": ["provider/modelId", ...] };
- * first candidate present in local model registry wins.
+ * first candidate present in local model registry with provider auth configured wins.
  *
  * Resolved through agent dir, not import.meta (tsconfig checks these files as CJS,
  * where import.meta is syntax error). PI_CODING_AGENT_DIR is same override pi honors.
@@ -105,11 +105,18 @@ function findModelSpec(spec: string, registry: ModelRegistry): ChildModel | unde
 	return registry.find(spec.slice(0, slash), spec.slice(slash + 1)) ?? undefined;
 }
 
-/** First candidate spec present in the registry, in list order. */
+/**
+ * First candidate spec present in the registry AND with provider auth configured,
+ * in list order. find() alone is not enough: pi's catalog lists every built-in
+ * provider's models whether or not this machine has credentials, so an unauthed
+ * first entry won and every Explore call then failed on pi's "No API key" check.
+ * Same rule as pi's own default-model pick (model-resolver: find + hasConfiguredAuth).
+ * PI_EXPLORER_MODEL is not filtered: an explicit single choice should fail loudly.
+ */
 function findFirstCandidate(candidates: readonly string[], registry: ModelRegistry): ChildModel | undefined {
 	for (const candidate of candidates) {
 		const found = findModelSpec(candidate, registry);
-		if (found) return found;
+		if (found && registry.hasConfiguredAuth(found)) return found;
 	}
 	return undefined;
 }
@@ -188,7 +195,9 @@ function configuredModel(
 	}
 	if (!model && candidates.length > 0) {
 		model = findFirstCandidate(candidates, registry);
-		if (!model) warnings.push(`[explorer] no explorer-models.json candidate found (${candidates.join(", ")})`);
+		if (!model) {
+			warnings.push(`[explorer] no explorer-models.json candidate found with provider auth (${candidates.join(", ")})`);
+		}
 	}
 	return model;
 }

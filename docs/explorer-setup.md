@@ -36,8 +36,10 @@ If `PI_CODING_AGENT_DIR` is set, place file under
 `$PI_CODING_AGENT_DIR/extensions/explorer-models.json` instead.
 
 `PI_EXPLORER_MODEL` overrides file candidates. Within `candidates`, first model
-present in local model registry wins. This is provider/model selection, not
-runtime failover after a request fails.
+present in local model registry whose provider has auth configured wins — pi's
+catalog also lists models of providers without credentials on this machine, and
+those are skipped. `PI_EXPLORER_MODEL` is used as given, auth or not. This is
+provider/model selection, not runtime failover after a request fails.
 
 ## Warning behavior
 
