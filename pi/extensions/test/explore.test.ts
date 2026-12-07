@@ -45,14 +45,20 @@ import { at } from "./assert-helpers.ts";
 const parentModel = getModel("anthropic", "claude-opus-4-5")!;
 const fastModel = getModel("anthropic", "claude-haiku-4-5")!;
 
-/** Registry stub: knows exactly one (provider, modelId) pair. */
+/** Registry stub: knows exactly one (provider, modelId) pair, with auth configured. */
 const registryWith = (provider: string, modelId: string) => ({
 	find: (p: string, m: string) => (p === provider && m === modelId ? fastModel : undefined),
+	hasConfiguredAuth: () => true,
 });
 
-/** Registry stub: maps "provider/modelId" specs to models. */
-const registryOf = (models: Record<string, typeof fastModel>) => ({
+/**
+ * Registry stub: maps "provider/modelId" specs to models. Every provider has auth
+ * configured except those listed in `noAuth` (pi's catalog lists models of every
+ * provider; only hasConfiguredAuth tells which ones this machine can call).
+ */
+const registryOf = (models: Record<string, typeof fastModel>, noAuth: string[] = []) => ({
 	find: (p: string, m: string) => models[`${p}/${m}`],
+	hasConfiguredAuth: (model: { provider: string }) => !noAuth.includes(model.provider),
 });
 
 test("resolveExplorerConfig: unset env → parent model with loud setup warning", () => {
@@ -119,6 +125,16 @@ test("resolveExplorerConfig: unknown candidates are skipped, later one matches (
 	assert.deepEqual(config.warnings, []);
 });
 
+test("resolveExplorerConfig: a candidate whose provider has no auth is skipped, the next authed one wins", () => {
+	// The catalog knows azure/gpt, but this machine has no azure credentials: picking
+	// it made every Explore call fail with pi's "No API key" error.
+	const azureModel = { ...fastModel, provider: "azure", id: "gpt" };
+	const registry = registryOf({ "azure/gpt": azureModel, "anthropic/haiku": fastModel }, ["azure"]);
+	const config = resolveExplorerConfig({}, registry, parentModel, ["azure/gpt", "anthropic/haiku"]);
+	assert.equal(config.model, fastModel);
+	assert.deepEqual(config.warnings, []);
+});
+
 test("resolveExplorerConfig: PI_EXPLORER_MODEL overrides candidates", () => {
 	const registry = registryOf({ "env/pick": fastModel, "file/pick": parentModel });
 	const config = resolveExplorerConfig({ PI_EXPLORER_MODEL: "env/pick" }, registry, parentModel, ["file/pick"]);
@@ -145,7 +161,7 @@ test("resolveExplorerConfig: no candidate matches → parent model + warnings", 
 	const config = resolveExplorerConfig({}, registryOf({}), parentModel, ["a/b", "c/d"]);
 	assert.equal(config.model, parentModel);
 	assert.equal(config.warnings.length, 2);
-	assert.match(at(config.warnings, 0), /no explorer-models\.json candidate found \(a\/b, c\/d\)/);
+	assert.match(at(config.warnings, 0), /no explorer-models\.json candidate found with provider auth \(a\/b, c\/d\)/);
 	assert.ok(at(config.warnings, 1).includes(parentModel.id), "warning names the fallback model");
 });
 
