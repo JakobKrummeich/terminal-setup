@@ -110,7 +110,7 @@ Output the document only — plain markdown, no YAML frontmatter, no code fence 
 export interface HandoffDraft {
 	/** Handoff markdown, trimmed and non-empty. */
 	text: string;
-	/** Usage of the drafting call, for session totals (pi stores it on the compaction entry). */
+	/** Usage of the drafting call, for session totals (compaction entry, or a usage entry at the hard cap). */
 	usage?: Usage;
 }
 

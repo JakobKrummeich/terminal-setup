@@ -324,6 +324,27 @@ test("hard cap without a fresh handoff: one LLM call writes the handoff that is 
 	}
 });
 
+test("the hard-cap writer's call is billed to the session, like the compaction writer's", async () => {
+	// The draft is a real provider call at ~hard-cap context size; dropping its
+	// usage made both footers' $ and the agent-runs finish row under-report.
+	const t = await hardCapSession();
+	const sessionId = t.session.sessionManager.getSessionId();
+	const usage = { input: 11, output: 22, cacheRead: 0, cacheWrite: 0, totalTokens: 33 };
+	const cost = { input: 0.5, output: 0.25, cacheRead: 0, cacheWrite: 0, total: 0.75 };
+	t.modelRuntime.complete = async () => assistantResponse(MACHINE_DRAFT, { usage: { ...usage, cost } });
+
+	try {
+		await t.session.prompt("start");
+		const entries = t.session.sessionManager.getEntries() as Array<{ type: string; kind?: string; usage?: unknown }>;
+		const billed = entries.filter((e) => e.type === "usage" && e.kind === "context-cap-handoff");
+		assert.equal(billed.length, 1, "one usage entry for the one writer call");
+		assert.deepEqual((at(billed, 0).usage as { cost: unknown }).cost, cost);
+		assert.ok(t.session.getSessionStats().cost >= 0.75, "session totals (F2 footer, finish rows) count it");
+	} finally {
+		cleanup(t, sessionId);
+	}
+});
+
 test("a failing writer leaves the hard cap doing exactly what it did before (no file)", async () => {
 	const t = await hardCapSession();
 	const sessionId = t.session.sessionManager.getSessionId();
