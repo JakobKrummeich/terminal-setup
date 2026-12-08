@@ -264,11 +264,16 @@ async function completeHandoff(
 	}
 }
 
-function draftFromResponse(response: Awaited<ReturnType<HandoffCompleter["complete"]>> | undefined): HandoffDraft {
+type CompleterResponse = Awaited<ReturnType<HandoffCompleter["complete"]>>;
+
+function draftBilling(response: CompleterResponse): HandoffDraft["billing"] {
+	if (!response.usage) return undefined;
+	return { provider: response.provider, model: response.responseModel ?? response.model, usage: response.usage };
+}
+
+function draftFromResponse(response: CompleterResponse | undefined): HandoffDraft {
 	if (!response) return {};
-	const billing = response.usage
-		? { provider: response.provider, model: response.responseModel ?? response.model, usage: response.usage }
-		: undefined;
+	const billing = draftBilling(response);
 	// pi's provider layer resolves with a synthesized message on failure instead
 	// of rejecting, so stopReason is the real error channel here.
 	if (response.stopReason === "error" || response.stopReason === "aborted") return { billing };
