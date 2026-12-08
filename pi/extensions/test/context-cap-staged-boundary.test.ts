@@ -65,6 +65,8 @@ async function bindExtension(): Promise<BoundExtension> {
 		registerToolRenderer: () => undefined,
 		registerCommand: () => undefined,
 		sendMessage: () => {},
+		// The hard-cap writer bills its call (pi 1.8.0 appendUsage).
+		appendUsage: () => undefined,
 	};
 	extension(pi);
 	assert.ok(tool, "context_handoff tool registered");
