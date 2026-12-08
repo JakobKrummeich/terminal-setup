@@ -77,7 +77,9 @@ Run `install-pi.sh` as your normal user, **never with `sudo`**: everything it in
 per-user (`~/.pi`, `systemd --user`, `~/.bashrc`); under `sudo` it warns that those steps act as
 root.
 
-**Minimum supported pi: 1.1.0** (`PI_MIN_VERSION` in `lib/install-common.sh`). `/handoff`
+**Minimum supported pi: 1.8.0** (`PI_MIN_VERSION` in `lib/install-common.sh`). context-cap
+bills its handoff writer's LLM call through `pi.appendUsage()` (new in 1.8.0 — on older pi
+the hard-cap backstop errors out once its writer call returns). `/handoff`
 reads `agent_settled`'s `aborted` flag (new in 1.1.0 — on older pi an ESC'd `/handoff`
 restarts its demand run instead of cancelling). The
 extensions draw their compact tool-call rows through `pi.registerToolRenderer()`

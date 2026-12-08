@@ -23,7 +23,7 @@ import {
 import { stageSwap } from "./context-cap-swap.ts";
 import { CONTEXT_CAP_SCHEMA, CONTEXT_CAP_STATUS_KEY, type ResolvedTriggers } from "./env.ts";
 import { formatTokenCount } from "./format.ts";
-import { draftHandoff, type HandoffDraft, type HandoffMessage } from "./handoff-writer.ts";
+import { draftHandoff, type HandoffMessage, recordDraftUsage } from "./handoff-writer.ts";
 
 export async function hardCap(
 	s: CapSession,
@@ -110,11 +110,11 @@ async function machineHandoff(s: CapSession, ctx: ExtensionContext, lastMessage:
 		signal: ctx.signal,
 		schema: CONTEXT_CAP_SCHEMA,
 	});
-	if (!draft) {
+	recordDraftUsage(s.pi, draft);
+	if (!draft.text) {
 		ctx.ui.notify("context-cap: could not write a handoff — falling back to the previous file", "warning");
 		return undefined;
 	}
-	recordWriterUsage(s, ctx, draft.usage);
 	try {
 		writeCycleHandoff(s, ctx, s.cycle.expectedPath, draft.text, "machine");
 	} catch (e) {
@@ -122,15 +122,4 @@ async function machineHandoff(s: CapSession, ctx: ExtensionContext, lastMessage:
 		return undefined;
 	}
 	return s.cycle.expectedPath;
-}
-
-/**
- * Bill the draft call to the session: a full-context provider call whose usage
- * no message carries, so without this entry both footers' $ and the agent-runs
- * finish row under-report (the compaction writer's usage rides its compaction
- * entry instead). pi.appendUsage is new in pi 1.8.0 — older pi skips it.
- */
-function recordWriterUsage(s: CapSession, ctx: ExtensionContext, usage: HandoffDraft["usage"]): void {
-	if (!usage || !ctx.model || !s.pi.appendUsage) return;
-	s.pi.appendUsage({ kind: "context-cap-handoff", provider: ctx.model.provider, model: ctx.model.id, usage });
 }

@@ -12,9 +12,11 @@
  *
  * Contract of `draftHandoff`: bounded (own AbortController + timeout +
  * maxTokens), and it NEVER throws — every failure (no model, provider error,
- * rejected promise, abort, timeout, empty text) returns null and the caller
- * keeps its pre-existing fallback. Failing here must never be worse than not
- * calling it at all: the caller is about to wipe the user's context.
+ * rejected promise, abort, timeout, empty text) returns a draft without text
+ * and the caller keeps its pre-existing fallback. Failing here must never be
+ * worse than not calling it at all: the caller is about to wipe the user's
+ * context. Whatever a call that came back cost rides along either way
+ * (`billing`), so the caller can record it on success and failure alike.
  *
  * Feeding the messages: history is flattened to text with pi's own
  * `serializeConversation()` and embedded in a single synthetic user message —
@@ -32,7 +34,7 @@
 import { contentText, uuidv7 } from "@earendil-works/pi-ai";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { convertToLlm, serializeConversation } from "@earendil-works/pi-coding-agent";
-import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ModelRegistry } from "@earendil-works/pi-coding-agent";
 import { CONTEXT_CAP_SCHEMA, type HandoffSchema } from "./env.ts";
 
 /**
@@ -108,20 +110,35 @@ The next session sees this document and nothing else — no conversation history
 Output the document only — plain markdown, no YAML frontmatter, no code fence around the whole document, no preamble, no sign-off, no questions. Do not answer the last message of the conversation and do not call tools.`;
 
 export interface HandoffDraft {
-	/** Handoff markdown, trimmed and non-empty. */
-	text: string;
-	/** Usage of the drafting call, for session totals (compaction entry, or a usage entry at the hard cap). */
-	usage?: Usage;
+	/** Handoff markdown, trimmed and non-empty. Absent on every failure. */
+	text?: string;
+	/**
+	 * Usage of the drafting call and the model that answered it (`responseModel`
+	 * when the provider fell back), whenever a response came back: a failed,
+	 * aborted or empty answer was still billed by the provider.
+	 */
+	billing?: { provider: string; model: string; usage: Usage };
+}
+
+/** Usage-entry kind of the writer's call in the session (`pi.appendUsage`). */
+const HANDOFF_USAGE_KIND = "context-cap-handoff";
+
+/**
+ * Bill a draft's call to the session: a provider call no message carries, so
+ * without this entry the footers' $ and the agent-runs finish row under-report.
+ */
+export function recordDraftUsage(pi: Pick<ExtensionAPI, "appendUsage">, draft: HandoffDraft): void {
+	if (draft.billing) pi.appendUsage({ kind: HANDOFF_USAGE_KIND, ...draft.billing });
 }
 
 export interface DraftHandoffOptions {
-	/** Usually `ctx.modelRegistry`. Undefined ⇒ null. */
+	/** Usually `ctx.modelRegistry`. Undefined ⇒ no call, no text. */
 	modelRegistry: HandoffCompleter | undefined;
-	/** Usually `ctx.model`. Undefined (no model selected) ⇒ null. */
+	/** Usually `ctx.model`. Undefined (no model selected) ⇒ no call, no text. */
 	model: Model<Api> | undefined;
 	/** History to hand off, oldest first. Unpaired tool calls are fine — this is serialized to text, never replayed. */
 	messages: readonly HandoffMessage[];
-	/** Caller's abort signal (run abort / compaction abort). Aborting ⇒ null. */
+	/** Caller's abort signal (run abort / compaction abort). Aborting ⇒ no text. */
 	signal?: AbortSignal;
 	timeoutMs?: number;
 	maxTokens?: number;
@@ -170,27 +187,27 @@ Output the document only.`;
 }
 
 /**
- * One standalone completion that returns handoff markdown, or null on ANY failure.
+ * One standalone completion that returns handoff markdown, or no text on ANY failure.
  *
  * Failure modes handled explicitly, because a thrown error here would wipe the
  * user's context with no summary at all:
- *  - no model / no registry / no messages          → null (no call made)
- *  - caller already aborted                        → null (no call made)
+ *  - no model / no registry / no messages          → no text (no call made)
+ *  - caller already aborted                        → no text (no call made)
  *  - provider failure without a throw              → response.stopReason "error"
- *    (pi's failure path resolves rather than rejects) → null
- *  - rejected promise (network, auth, bad request)  → null
- *  - timeout / caller abort mid-call               → own AbortController → null
- *  - empty or whitespace-only completion            → null
+ *    (pi's failure path resolves rather than rejects) → no text, billed
+ *  - rejected promise (network, auth, bad request)  → no text
+ *  - timeout / caller abort mid-call               → own AbortController → no text, billed
+ *  - empty or whitespace-only completion            → no text, billed
  * A truncated completion (stopReason "length") is kept: a partial handoff still
  * beats "your context is gone, ask the user".
  */
-export async function draftHandoff(options: DraftHandoffOptions): Promise<HandoffDraft | null> {
+export async function draftHandoff(options: DraftHandoffOptions): Promise<HandoffDraft> {
 	const { modelRegistry, model, messages } = options;
-	if (!modelRegistry || !model || messages.length === 0) return null;
-	if (options.signal?.aborted) return null;
+	if (!modelRegistry || !model || messages.length === 0) return {};
+	if (options.signal?.aborted) return {};
 
 	const conversation = serializeForHandoff(messages);
-	if (!conversation.trim()) return null;
+	if (!conversation.trim()) return {};
 	return completeHandoff(modelRegistry, model, conversation, options);
 }
 
@@ -200,7 +217,7 @@ async function completeHandoff(
 	model: Model<Api>,
 	conversation: string,
 	options: DraftHandoffOptions,
-): Promise<HandoffDraft | null> {
+): Promise<HandoffDraft> {
 	const controller = new AbortController();
 	const abortFromCaller = () => controller.abort();
 	options.signal?.addEventListener("abort", abortFromCaller, { once: true });
@@ -240,18 +257,21 @@ async function completeHandoff(
 		return draftFromResponse(response);
 	} catch {
 		// Rejected promise: network, auth, malformed request, abort. Never rethrow.
-		return null;
+		return {};
 	} finally {
 		clearTimeout(timeout);
 		options.signal?.removeEventListener("abort", abortFromCaller);
 	}
 }
 
-function draftFromResponse(response: Awaited<ReturnType<HandoffCompleter["complete"]>> | undefined): HandoffDraft | null {
+function draftFromResponse(response: Awaited<ReturnType<HandoffCompleter["complete"]>> | undefined): HandoffDraft {
+	if (!response) return {};
+	const billing = response.usage
+		? { provider: response.provider, model: response.responseModel ?? response.model, usage: response.usage }
+		: undefined;
 	// pi's provider layer resolves with a synthesized message on failure instead
 	// of rejecting, so stopReason is the real error channel here.
-	if (!response || response.stopReason === "error" || response.stopReason === "aborted") return null;
+	if (response.stopReason === "error" || response.stopReason === "aborted") return { billing };
 	const text = contentText(response.content ?? []).trim();
-	if (!text) return null;
-	return { text, usage: response.usage };
+	return text ? { text, billing } : { billing };
 }
