@@ -32,8 +32,11 @@ export interface ManualWaiter {
 }
 
 export interface CapSession {
-	/** sendMessage only ever starts a run from idle (/handoff): nothing is queued. */
-	readonly pi: Pick<ExtensionAPI, "sendMessage">;
+	/**
+	 * sendMessage only ever starts a run from idle (/handoff): nothing is queued.
+	 * appendUsage bills the hard-cap writer's call.
+	 */
+	readonly pi: Pick<ExtensionAPI, "sendMessage" | "appendUsage">;
 	/**
 	 * The current handoff cycle (lib/context-cap-decide.ts CycleState documents the
 	 * lifecycle). Always accessed as `s.cycle.<field>`, never aliased: resetCycle()
@@ -60,7 +63,7 @@ export interface CapSession {
 	manual: ManualWaiter | null;
 }
 
-export function createCapSession(pi: Pick<ExtensionAPI, "sendMessage">): CapSession {
+export function createCapSession(pi: Pick<ExtensionAPI, "sendMessage" | "appendUsage">): CapSession {
 	return { pi, cycle: idleCycle(), resolveCaps: createCapResolver(), lastContextMessages: [], manual: null };
 }
 

@@ -64,6 +64,8 @@ async function bind(): Promise<Driver> {
 		registerToolRenderer: () => undefined,
 		registerCommand: () => undefined,
 		sendMessage: (message: { content: string }) => void log.push(`send ${message.content.split("\n")[0]}`),
+		// The hard-cap writer bills its call (pi 1.8.0 appendUsage).
+		appendUsage: () => undefined,
 	};
 	extension(pi);
 	const abort = new AbortController();

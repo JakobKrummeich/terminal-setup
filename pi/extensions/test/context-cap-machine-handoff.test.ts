@@ -105,9 +105,10 @@ test("draftHandoff: success returns the markdown, the shared spec and the standa
 		messages: MESSAGES,
 	});
 
-	assert.ok(draft, "a draft must be returned");
 	assert.equal(draft.text, MACHINE_DRAFT, "text is trimmed");
-	assert.equal(draft.usage?.output, 22, "usage is forwarded (pi stores it in session totals)");
+	assert.equal(draft.billing?.usage.output, 22, "usage is forwarded (pi stores it in session totals)");
+	assert.equal(draft.billing?.provider, "anthropic", "billed to the provider that answered");
+	assert.equal(draft.billing?.model, "writer-model");
 
 	assert.equal(calls.length, 1, "exactly one LLM call");
 	assert.equal(at(calls, 0).context.systemPrompt, HANDOFF_SYSTEM_PROMPT);
@@ -143,7 +144,19 @@ test("draftHandoff: stopReason 'error' is a failure even though the promise reso
 		model: MODEL,
 		messages: MESSAGES,
 	});
-	assert.equal(draft, null);
+	assert.equal(draft.text, undefined);
+	assert.equal(draft.billing?.usage.input, 11, "a failed call that came back was still billed");
+});
+
+test("draftHandoff: usage is attributed to the model that answered, not the one requested", async () => {
+	// pi-ai sets responseModel when the provider served a fallback model and
+	// prices the usage at that model's rates.
+	const draft = await draftHandoff({
+		modelRegistry: completer(async () => assistantResponse(MACHINE_DRAFT, { responseModel: "fallback-model" })),
+		model: MODEL,
+		messages: MESSAGES,
+	});
+	assert.equal(draft.billing?.model, "fallback-model");
 });
 
 test("draftHandoff: a rejected completion promise returns null instead of throwing", async () => {
@@ -154,7 +167,7 @@ test("draftHandoff: a rejected completion promise returns null instead of throwi
 		model: MODEL,
 		messages: MESSAGES,
 	});
-	assert.equal(draft, null);
+	assert.deepEqual(draft, {}, "no response, nothing to bill");
 });
 
 test("draftHandoff: a call that outlives its timeout is aborted and returns null", async () => {
@@ -174,7 +187,8 @@ test("draftHandoff: a call that outlives its timeout is aborted and returns null
 		messages: MESSAGES,
 		timeoutMs: 20,
 	});
-	assert.equal(draft, null);
+	assert.equal(draft.text, undefined);
+	assert.equal(draft.billing?.usage.input, 11, "the aborted call's input tokens were still billed");
 	assert.equal(sawAbort, true, "the writer's own AbortController fires on timeout");
 	assert.ok(Date.now() - started < 5000, "the caller is not blocked past the timeout");
 });
@@ -189,7 +203,7 @@ test("draftHandoff: an already-aborted caller signal makes no call at all", asyn
 		messages: MESSAGES,
 		signal: controller.signal,
 	});
-	assert.equal(draft, null);
+	assert.deepEqual(draft, {});
 	assert.equal(calls.length, 0);
 });
 
@@ -212,7 +226,7 @@ test("draftHandoff: a caller abort mid-call aborts the request; maxTokens is for
 		maxTokens: 123,
 	});
 	controller.abort();
-	assert.equal(await pending, null, "an aborted response is a failure");
+	assert.equal((await pending).text, undefined, "an aborted response is a failure");
 	assert.equal(at(calls, 0).options.maxTokens, 123);
 	assert.equal(at(calls, 0).options.signal?.aborted, true, "the caller's abort reaches the writer's own signal");
 });
@@ -220,17 +234,17 @@ test("draftHandoff: a caller abort mid-call aborts the request; maxTokens is for
 test("draftHandoff: a resolved but missing response or content is a failure, not a throw", async () => {
 	for (const response of [undefined, null, assistantResponse("x", { content: undefined })]) {
 		const draft = await draftHandoff({ modelRegistry: completer(async () => response), model: MODEL, messages: MESSAGES });
-		assert.equal(draft, null);
+		assert.equal(draft.text, undefined);
 	}
 });
 
-test("draftHandoff: no model, no registry, no messages, empty text — all null, no call", async () => {
+test("draftHandoff: no model, no registry, no messages, empty text — no text, no call", async () => {
 	const calls: RecordedCall[] = [];
 	const registry = completer(async () => assistantResponse(MACHINE_DRAFT), calls);
 
-	assert.equal(await draftHandoff({ modelRegistry: registry, model: undefined, messages: MESSAGES }), null);
-	assert.equal(await draftHandoff({ modelRegistry: undefined, model: MODEL, messages: MESSAGES }), null);
-	assert.equal(await draftHandoff({ modelRegistry: registry, model: MODEL, messages: [] }), null);
+	assert.deepEqual(await draftHandoff({ modelRegistry: registry, model: undefined, messages: MESSAGES }), {});
+	assert.deepEqual(await draftHandoff({ modelRegistry: undefined, model: MODEL, messages: MESSAGES }), {});
+	assert.deepEqual(await draftHandoff({ modelRegistry: registry, model: MODEL, messages: [] }), {});
 	assert.equal(calls.length, 0, "none of these may reach the provider");
 
 	const empty = await draftHandoff({
@@ -238,7 +252,8 @@ test("draftHandoff: no model, no registry, no messages, empty text — all null,
 		model: MODEL,
 		messages: MESSAGES,
 	});
-	assert.equal(empty, null, "an empty completion is a failure, not a handoff");
+	assert.equal(empty.text, undefined, "an empty completion is a failure, not a handoff");
+	assert.equal(empty.billing?.usage.output, 22, "an empty completion was still billed");
 });
 
 // ---------------------------------------------------------------------------
@@ -319,6 +334,60 @@ test("hard cap without a fresh handoff: one LLM call writes the handoff that is 
 		const doc = fs.readFileSync(path.join(contextCapDir(), at(files, 0)), "utf8");
 		assert.ok(doc.includes("author: machine"), `frontmatter must record the author, got: ${doc.slice(0, 200)}`);
 		assert.ok(doc.includes("MACHINE-DRAFT-SENTINEL"));
+	} finally {
+		cleanup(t, sessionId);
+	}
+});
+
+test("the hard-cap writer's call is billed to the session, like the compaction writer's", async () => {
+	// The draft is a real provider call at ~hard-cap context size; dropping its
+	// usage made both footers' $ and the agent-runs finish row under-report.
+	const t = await hardCapSession();
+	const sessionId = t.session.sessionManager.getSessionId();
+	const usage = { input: 11, output: 22, cacheRead: 0, cacheWrite: 0, totalTokens: 33 };
+	const cost = { input: 0.5, output: 0.25, cacheRead: 0, cacheWrite: 0, total: 0.75 };
+	t.modelRuntime.complete = async () => assistantResponse(MACHINE_DRAFT, { usage: { ...usage, cost } });
+
+	try {
+		await t.session.prompt("start");
+		const entries = t.session.sessionManager.getEntries() as Array<{ type: string; kind?: string; usage?: unknown }>;
+		const billed = entries.filter((e) => e.type === "usage" && e.kind === "context-cap-handoff");
+		assert.equal(billed.length, 1, "one usage entry for the one writer call");
+		assert.deepEqual((at(billed, 0).usage as { cost: unknown }).cost, cost);
+		assert.ok(t.session.getSessionStats().cost >= 0.75, "session totals (F2 footer, finish rows) count it");
+	} finally {
+		cleanup(t, sessionId);
+	}
+});
+
+test("a failed hard-cap writer call that came back is still billed to the session", async () => {
+	// Providers fill input usage before the answer (anthropic: at message_start),
+	// so an errored or aborted draft at ~hard-cap context size still cost money.
+	const t = await hardCapSession();
+	const sessionId = t.session.sessionManager.getSessionId();
+	const cost = { input: 0.5, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.5 };
+	t.modelRuntime.complete = async () =>
+		assistantResponse("", {
+			stopReason: "error",
+			errorMessage: "overloaded",
+			content: [],
+			responseModel: "fallback-model",
+			usage: { input: 11, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 11, cost },
+		});
+
+	try {
+		await t.session.prompt("start");
+		assert.equal(at(swapMarkers(t), 0).details?.trigger, "hard-no-file", "the fallback is unchanged");
+		const entries = t.session.sessionManager.getEntries() as Array<{
+			type: string;
+			kind?: string;
+			model?: string;
+			usage?: { cost: unknown };
+		}>;
+		const billed = entries.filter((e) => e.type === "usage" && e.kind === "context-cap-handoff");
+		assert.equal(billed.length, 1, "the failed writer call is billed once");
+		assert.deepEqual(at(billed, 0).usage?.cost, cost);
+		assert.equal(at(billed, 0).model, "fallback-model", "billed to the model that answered");
 	} finally {
 		cleanup(t, sessionId);
 	}
@@ -489,6 +558,26 @@ test("a failing handoff writer lets pi's own compaction proceed", async () => {
 			`pi's own summarizer must have produced the summary, got: ${at(entries, 0).summary.slice(0, 200)}`,
 		);
 		assert.notEqual(at(entries, 0).fromHook, true, "the entry must not claim an extension summary");
+	} finally {
+		cleanup(t, sessionId);
+	}
+});
+
+test("a handoff writer answer pi's compaction cannot use is still billed to the session", async () => {
+	const t = await compactableSession();
+	const sessionId = t.session.sessionManager.getSessionId();
+	t.modelRuntime.complete = async () => assistantResponse("   ");
+
+	try {
+		await t.session.prompt("do work");
+		await t.session.prompt("more work");
+		await t.session.compact();
+
+		assert.ok(at(compactionEntries(t), 0).summary.includes("PI-OWN-SUMMARY-SENTINEL"), "pi's own summarizer ran");
+		const billed = (t.session.sessionManager.getEntries() as Array<{ type: string; kind?: string }>).filter(
+			(e) => e.type === "usage" && e.kind === "context-cap-handoff",
+		);
+		assert.equal(billed.length, 1, "the discarded writer call is billed, since no compaction entry carries it");
 	} finally {
 		cleanup(t, sessionId);
 	}

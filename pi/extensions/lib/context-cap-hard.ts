@@ -23,7 +23,7 @@ import {
 import { stageSwap } from "./context-cap-swap.ts";
 import { CONTEXT_CAP_SCHEMA, CONTEXT_CAP_STATUS_KEY, type ResolvedTriggers } from "./env.ts";
 import { formatTokenCount } from "./format.ts";
-import { draftHandoff, type HandoffMessage } from "./handoff-writer.ts";
+import { draftHandoff, type HandoffMessage, recordDraftUsage } from "./handoff-writer.ts";
 
 export async function hardCap(
 	s: CapSession,
@@ -110,7 +110,8 @@ async function machineHandoff(s: CapSession, ctx: ExtensionContext, lastMessage:
 		signal: ctx.signal,
 		schema: CONTEXT_CAP_SCHEMA,
 	});
-	if (!draft) {
+	recordDraftUsage(s.pi, draft);
+	if (!draft.text) {
 		ctx.ui.notify("context-cap: could not write a handoff — falling back to the previous file", "warning");
 		return undefined;
 	}

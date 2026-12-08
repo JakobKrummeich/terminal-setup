@@ -41,9 +41,10 @@
  *    swaps and 15 docs). The drafted doc goes through the normal file path and is
  *    marked author "machine" in its frontmatter and in the marker details, so later
  *    reconstruction can tell it from an agent-written one. Any failure of that call
- *    (no model, provider error, rejection, timeout, empty text) returns null and the
- *    old stale/no-file behaviour runs unchanged — this path must never be worse
- *    than not having it.
+ *    (no model, provider error, rejection, timeout, empty text) returns no text and
+ *    the old stale/no-file behaviour runs unchanged — this path must never be worse
+ *    than not having it. Whatever the call cost is billed to the session either
+ *    way (a `context-cap-handoff` usage entry).
  *    Sequencing: message_end/turn_end handlers are awaited all the way down
  *    (extensions/runner.js emit → agent-session `_handleAgentEvent` →
  *    pi-agent-core `processEvents`, which awaits each listener; turn_end runs
@@ -213,7 +214,7 @@ export default function contextCapExtension(pi: ExtensionAPI) {
 	);
 	pi.on("agent_settled", (event, ctx) => onSettled(s, ctx, event.aborted));
 	pi.on("session_shutdown", () => onShutdown(s));
-	pi.on("session_before_compact", (event, ctx) => compactAsHandoff(event, ctx));
+	pi.on("session_before_compact", (event, ctx) => compactAsHandoff(event, ctx, pi));
 }
 
 // -- context scrub ----------------------------------------------------------

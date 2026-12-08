@@ -11,12 +11,13 @@
  */
 
 import type {
+	ExtensionAPI,
 	ExtensionContext,
 	SessionBeforeCompactEvent,
 	SessionBeforeCompactResult,
 } from "@earendil-works/pi-coding-agent";
 import { CONTEXT_CAP_SCHEMA, envFlag } from "./env.ts";
-import { draftHandoff, type HandoffMessage } from "./handoff-writer.ts";
+import { draftHandoff, type HandoffMessage, recordDraftUsage } from "./handoff-writer.ts";
 
 /** Read at call time (not import time) so it can be flipped per test / per run. */
 const COMPACT_HANDOFF_ENV = "CONTEXT_CAP_COMPACT_HANDOFF";
@@ -32,6 +33,7 @@ const COMPACT_EXTRA_INSTRUCTIONS =
 export async function compactAsHandoff(
 	event: SessionBeforeCompactEvent,
 	ctx: ExtensionContext,
+	pi: Pick<ExtensionAPI, "appendUsage">,
 ): Promise<SessionBeforeCompactResult | undefined> {
 	if (!envFlag(COMPACT_HANDOFF_ENV, true)) return undefined;
 	try {
@@ -48,7 +50,11 @@ export async function compactAsHandoff(
 		});
 		// undefined ⇒ pi runs its own summarization. That is the fallback for every
 		// failure here, including an abort we would otherwise race pi's own check on.
-		if (!draft || signal.aborted) return undefined;
+		// No compaction entry carries the writer's usage then, so bill it directly.
+		if (!draft.text || signal.aborted) {
+			recordDraftUsage(pi, draft);
+			return undefined;
+		}
 		ctx.ui.notify("context-cap: compaction summarized as a handoff", "info");
 		return {
 			compaction: {
@@ -57,7 +63,7 @@ export async function compactAsHandoff(
 				// without validation, and a wrong entry id desyncs the session on reload.
 				firstKeptEntryId: preparation.firstKeptEntryId,
 				tokensBefore: preparation.tokensBefore,
-				usage: draft.usage,
+				usage: draft.billing?.usage,
 				details: { author: "machine", writer: "context-cap", reason: event.reason, schema: CONTEXT_CAP_SCHEMA },
 			},
 		};
