@@ -80,7 +80,13 @@ $begin
 [ -f "$src" ] && . "$src"
 $end
 EOF
-    mv "$tmp" "$rc_target"
+    # rename(2) onto a bind-mounted .bashrc (docker -v ~/.bashrc:...) fails with
+    # EBUSY although touch and mktemp succeeded: warn like above, never abort.
+    if ! mv "$tmp" "$rc_target"; then
+        rm -f "$tmp"
+        echo "WARN: could not replace $rc; wsstate hook not installed — add '[ -f \"$src\" ] && . \"$src\"' by hand"
+        return 0
+    fi
     echo "UPDATED: $rc wsstate hook -> $src"
 }
 

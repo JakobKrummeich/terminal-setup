@@ -88,6 +88,20 @@ out="$(PATH="$shim:$PATH" run_install "$home" 2>/dev/null)" || fail "chmod witho
 [ "$(stat -c %a "$home/.bashrc")" = 640 ] || fail "mode changed to $(stat -c %a "$home/.bashrc")"
 assert_no_temp_files "$home"
 
+# ── final rename fails (bind-mounted .bashrc in a container: EBUSY): warn, never abort ──
+# touch and mktemp succeed there, only mv onto the mount point fails; under set -e
+# that ended the installer without the WARN and left the temp file behind.
+home="$FIXTURE/mv-fails"
+shim="$FIXTURE/mv-fails-bin"
+mkdir -p "$home" "$shim"
+printf '#!/bin/sh\necho "mv: cannot move: Device or resource busy" >&2\nexit 1\n' > "$shim/mv"
+chmod +x "$shim/mv"
+printf 'export A=1\n' > "$home/.bashrc"
+out="$(PATH="$shim:$PATH" run_install "$home" 2>/dev/null)" || fail "a failing rename must not fail the installer"
+[[ "$out" == "WARN: could not replace $home/.bashrc; wsstate hook not installed"* ]] || fail "expected rename warning, got: $out"
+[ "$(cat "$home/.bashrc")" = "export A=1" ] || fail ".bashrc modified despite failed rename: $(cat "$home/.bashrc")"
+assert_no_temp_files "$home"
+
 # ── symlinked .bashrc (dotfiles repo): link kept, target updated ───
 home="$FIXTURE/symlink"
 mkdir -p "$home" "$FIXTURE/dotfiles"
