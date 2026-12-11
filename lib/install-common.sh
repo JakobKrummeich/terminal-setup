@@ -155,8 +155,8 @@ install_pi_dash_service() {
     # flaky) with absolute node/repo paths baked in. Idempotent: re-runs
     # re-copy the unit and restart the daemon so code updates take effect.
     # Degrades to a warning wherever node or the systemd user bus is missing
-    # (containers): pi then notifies "daemon not running" and everything else
-    # still works.
+    # (containers) or the unit file is unwritable: pi then notifies "daemon not
+    # running" and everything else still works.
     local unit_dest="$HOME/.config/systemd/user/pi-dash.service"
     local node_bin
     if ! node_bin="$(command -v node)"; then

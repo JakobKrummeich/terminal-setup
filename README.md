@@ -68,7 +68,8 @@ git clone git@github.com:JakobKrummeich/terminal-setup.git ~/codingprojects/term
 
 This links pi extensions/themes/skills, copies pi settings if missing,
 installs + starts the `pi-dash` dashboard daemon as a systemd user unit
-(skipped with a warning where systemd/user-bus is unavailable — see “Agent
+(skipped with a warning where systemd/user-bus is unavailable or the unit
+file is not writable, e.g. root-owned from an earlier `sudo` run — see “Agent
 dashboard” below), installs/links `rtk` (pinned release, SHA-256-verified — see
 “Bumping rtk”), and installs the shell `wsstate.sh`
 hook. It never modifies the Pi install itself. It does not install/link WezTerm or tmux.
