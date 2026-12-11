@@ -71,6 +71,23 @@ out="$(run_install norestart "$bin:$PATH" restart)" || fail "failed-restart inst
 [[ "$out" == *"WARN: could not enable/start pi-dash.service"* ]] || fail "missing restart WARN: $out"
 [[ "$out" != *"ENABLED:"* ]] || fail "failed restart reported ENABLED: $out"
 
+# ── unit file not writable: warning, installer continues ───────────
+# E.g. a root-owned unit left by an earlier `sudo ./install-pi.sh` that kept
+# HOME: the unguarded write used to end the set -e installer before rtk and
+# the wsstate hook. Root ignores file modes, so the case only runs unprivileged.
+if [ "$(id -u)" -ne 0 ]; then
+    ro_unit="$(unit_of readonly)"
+    mkdir -p "$(dirname "$ro_unit")"
+    echo "old unit" > "$ro_unit"
+    chmod 444 "$ro_unit"
+    out="$(run_install readonly "$bin:$PATH" 2>/dev/null)" || fail "unwritable unit aborted the install: $out"
+    [[ "$out" == *"WARN: cannot write $ro_unit; pi-dash dashboard daemon not installed"* ]] \
+        || fail "missing unwritable-unit WARN: $out"
+    [ "$(cat "$ro_unit")" = "old unit" ] || fail "unwritable unit was modified"
+    [ ! -e "$FIXTURE/systemctl-readonly.log" ] || fail "unwritable unit: systemctl called"
+    chmod 644 "$ro_unit"
+fi
+
 # ── no node: nothing written, installer continues ───────────────────
 nonode_bin="$FIXTURE/bin-no-node"
 mkdir -p "$nonode_bin"
