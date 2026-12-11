@@ -164,7 +164,6 @@ install_pi_dash_service() {
         return 0
     fi
     node_bin="$(readlink -f "$node_bin")"
-    mkdir -p "$(dirname "$unit_dest")"
     # Bash substitution, not sed: the paths may contain sed metacharacters
     # (|, &, \). The quoted replacement keeps bash 5.2's patsub `&` literal.
     # The template quotes the ExecStart args, so spaces in paths survive
@@ -173,7 +172,12 @@ install_pi_dash_service() {
     unit_content="$(<"$REPO/pi/pi-dash.service")"
     unit_content="${unit_content//@NODE@/"$node_bin"}"
     unit_content="${unit_content//@REPO@/"$REPO"}"
-    printf '%s\n' "$unit_content" > "$unit_dest"
+    # Warn, never abort: rtk and the wsstate hook still follow in install-pi.sh.
+    # E.g. a root-owned unit left by an earlier `sudo ./install-pi.sh` that kept HOME.
+    if ! mkdir -p "$(dirname "$unit_dest")" || ! printf '%s\n' "$unit_content" > "$unit_dest"; then
+        echo "WARN: cannot write $unit_dest; pi-dash dashboard daemon not installed — run manually: $node_bin $REPO/pi/dashboard-daemon.mjs"
+        return 0
+    fi
     echo "COPIED: $unit_dest (ExecStart: $node_bin $REPO/pi/dashboard-daemon.mjs)"
     if ! command -v systemctl >/dev/null || ! systemctl --user daemon-reload 2>/dev/null; then
         echo "WARN: systemd user bus unavailable; run manually: $node_bin $REPO/pi/dashboard-daemon.mjs"
