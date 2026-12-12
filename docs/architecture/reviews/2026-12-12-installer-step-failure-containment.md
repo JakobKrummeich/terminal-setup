@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-12
 **Scope:** `lib/install-common.sh`, `install-pi.sh`, `install-terminal.sh`, `test/*.test.sh` (installer tests)
-**Status:** Proposed — needs a human decision, no code was changed
+**Status:** Accepted and implemented (steps 1–4: `optional_step`, both installers, `test/install-step-policy.test.sh`)
 
 ## Context
 
