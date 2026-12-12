@@ -221,6 +221,32 @@ unset -f chmod
 [[ "$output" != *"INSTALLED:"* ]] || fail "RTK reported an installation after chmod failure"
 [ ! -e "$FIXTURE/chmod-failure/.pi/agent/bin/rtk" ] || fail "RTK link was created after chmod failure"
 
+# ── link dir not writable: warning, the set -e installer continues ──
+# E.g. a root-owned ~/.pi/agent/bin left by an earlier `sudo ./install-pi.sh`
+# that kept HOME: the unguarded ln ended install-pi.sh before the wsstate hook.
+# Real installer shell (bash -e), not run_install: $(...) drops errexit.
+# Root ignores dir modes, so the case only runs unprivileged.
+if [ "$(id -u)" -ne 0 ]; then
+    ro="$FIXTURE/ro-link"
+    mkdir -p "$ro/bin" "$ro/.pi/agent/bin"
+    printf '#!/usr/bin/env bash\necho rtk %s\n' "$RTK_VERSION" > "$ro/bin/rtk"
+    chmod +x "$ro/bin/rtk"
+    chmod 555 "$ro/.pi/agent/bin"
+    status=0
+    output="$(HOME="$ro" PATH="$ro/bin:/usr/local/bin:/usr/bin:/bin" REPO="$REPO" bash -euo pipefail -c '
+        . "$REPO/lib/install-common.sh"
+        install_rtk
+        echo "NEXT STEP RAN"
+    ' 2>/dev/null)" || status=$?
+    chmod 755 "$ro/.pi/agent/bin"
+    [ "$status" -eq 0 ] && [[ "$output" == *"NEXT STEP RAN"* ]] \
+        || fail "unwritable link dir aborted the installer (exit $status): $output"
+    [[ "$output" == *"WARN: cannot link $ro/.pi/agent/bin/rtk -> $ro/bin/rtk"* ]] \
+        || fail "expected link WARN, got: $output"
+    [[ "$output" != *"LINKED:"* ]] || fail "unwritable link dir reported LINKED: $output"
+    [ ! -e "$ro/.pi/agent/bin/rtk" ] || fail "rtk link created in an unwritable dir"
+fi
+
 # ── bad archive behind a matching hash → fail closed, no temp files left ──
 # The hash only proves the bytes are the pinned ones; a bump that pins a
 # renamed binary (rtk-oss) or a non-tarball asset must still install nothing.

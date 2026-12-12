@@ -347,8 +347,12 @@ install_rtk() {
             echo "INSTALLED: $("$rtk_bin" --version 2>/dev/null || echo 'rtk ?')"
         fi
     fi
-    if [ -n "$rtk_bin" ]; then
-        mkdir -p ~/.pi/agent/bin && ln -sfn "$rtk_bin" ~/.pi/agent/bin/rtk
-        echo "LINKED: $HOME/.pi/agent/bin/rtk -> $rtk_bin"
+    [ -n "$rtk_bin" ] || return 0
+    # Warn, never abort: the wsstate hook still follows in install-pi.sh. E.g. a
+    # root-owned ~/.pi/agent/bin left by an earlier `sudo ./install-pi.sh` that kept HOME.
+    if mkdir -p "$(dirname "$link_dest")" && ln -sfn "$rtk_bin" "$link_dest"; then
+        echo "LINKED: $link_dest -> $rtk_bin"
+    else
+        echo "WARN: cannot link $link_dest -> $rtk_bin; rtk not linked for pi — link it by hand"
     fi
 }
