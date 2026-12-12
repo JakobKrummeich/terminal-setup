@@ -180,49 +180,73 @@ each with its existing test kept green.
 ## Fitness function
 
 `test/install-step-policy.test.sh` (picked up automatically by the existing `shell-tests`
-gate `for t in test/*.test.sh`). It does two checks, both against literal names, so a grep
-for any step name lands on the rule:
+gate `for t in test/*.test.sh`). It reads no installer source. It runs copies of the real
+`install-pi.sh` and `install-terminal.sh` against a fixture `REPO`. The fixture's
+`lib/install-common.sh` sources the real library, so the real `optional_step` is used, and
+then replaces every function the library defines (found with `declare -F`) with a stub that
+logs its name and fails on demand. The oracle is the policy above: only the four required
+steps may abort, and any other step's failure gives a WARN and the install still finishes:
 
 ```bash
 #!/usr/bin/env bash
-# Every installer step call in install-pi.sh / install-terminal.sh is either a
-# REQUIRED step (may abort: it creates the links the installer exists for) or
-# wrapped in optional_step (failure → WARN, the rest of the install still runs).
+# Every installer step is either REQUIRED (its failure aborts: it creates the links the
+# installer exists for) or contained by optional_step (failure → WARN, install finishes).
 # WHY: six "X aborts the set -e installer" fixes (d36b381 … ec3143a) were per-command
-# guards; this pins the policy at the call site instead. See
+# guards; this pins the policy at the step boundary instead. See
 # docs/architecture/reviews/2026-12-12-installer-step-failure-containment.md
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-REQUIRED_STEPS=(install_pi install_wezterm install_tmux warn_if_run_with_sudo)
 fail() { echo "FAIL: $*" >&2; exit 1; }
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export REAL_REPO="$ROOT" STEP_LOG="$tmp/steps.log" FAIL=""
+export REQUIRED="install_pi install_wezterm install_tmux warn_if_run_with_sudo"
 
-# 1) static: each bare step call must be REQUIRED; anything else must use optional_step
+mkdir -p "$tmp/lib" "$tmp/home"
+cp "$ROOT/install-pi.sh" "$ROOT/install-terminal.sh" "$tmp/"
+cat > "$tmp/lib/install-common.sh" <<'EOF'
+. "$REAL_REPO/lib/install-common.sh"
+fns="$(declare -F | awk '$3 != "optional_step" { print $3 }')"
+stub() { # FAIL=optional: every non-required step fails; FAIL=<name>: only that one fails
+    echo "$1" >> "$STEP_LOG"
+    case "$FAIL" in
+        optional) [[ " $REQUIRED " == *" $1 "* ]] || return 1 ;;
+        "$1") return 1 ;;
+    esac
+}
+for fn in $fns; do eval "$fn() { stub $fn; }"; done
+EOF
+run() { FAIL="$2"; : > "$STEP_LOG"; HOME="$tmp/home" bash "$tmp/$1" > "$tmp/out" 2>&1 < /dev/null; }
+
+: > "$tmp/all-called"
 for entry in install-pi.sh install-terminal.sh; do
-    while read -r first second _; do
-        if [ "$first" = optional_step ]; then
-            [[ "$second" =~ ^(install|warn_if)_ ]] || fail "$entry: optional_step $second"
-            continue
+    run "$entry" optional || fail "$entry aborted when only optional steps failed: $(cat "$tmp/out")"
+    mv "$tmp/out" "$tmp/contained"
+    grep -q '^Done\.' "$tmp/contained" || fail "$entry did not finish with optional steps failing"
+    sort -u "$STEP_LOG" > "$tmp/called"; cat "$tmp/called" >> "$tmp/all-called"
+    while read -r fn; do
+        if [[ " $REQUIRED " == *" $fn "* ]]; then
+            ! run "$entry" "$fn" || fail "$entry kept going after required step $fn failed"
+            ! grep -q '^Done\.' "$tmp/out" || fail "$entry printed Done. after $fn failed"
+        else
+            grep -q "^WARN: $fn failed" "$tmp/contained" || fail "$entry: step $fn failed without a WARN"
         fi
-        [[ "$first" =~ ^(install|warn_if)_[a-z_]+$ ]] || continue
-        printf '%s\n' "${REQUIRED_STEPS[@]}" | grep -qx "$first" \
-            || fail "$entry calls optional step '$first' without optional_step"
-    done < "$ROOT/$entry"
+    done < "$tmp/called"
 done
 
-# 2) completeness: every install_*/warn_if_* function defined in the library is called
-#    by some entry point (a step that is defined but never called is dead or forgotten)
-for fn in $(grep -oE '^(install|warn_if)_[a-z_]+\(\)' "$ROOT/lib/install-common.sh" | tr -d '()'); do
-    case "$fn" in install_rtk_from_url) continue ;; esac  # helper, not a step
-    grep -qwE "^(optional_step )?$fn\$" "$ROOT/install-pi.sh" "$ROOT/install-terminal.sh" \
-        || fail "step $fn is defined but never called by an installer"
+# completeness: every install_*/warn_if_* step the library defines is run by some installer
+for fn in $(REPO="$ROOT" bash -c '. "$REPO/lib/install-common.sh"; declare -F' | awk '{ print $3 }'); do
+    [[ "$fn" =~ ^(install|warn_if)_ && "$fn" != install_rtk_from_url ]] || continue
+    grep -qx "$fn" "$tmp/all-called" || fail "step $fn is defined but never run by an installer"
 done
 echo "PASS: install step policy"
 ```
 
-The behavioral half of the guarantee (that `optional_step` really contains failures and
-really keeps `-e` on inside the step) is `test/install-optional-step.test.sh` from step 1.
-Together they mean that a new optional step cannot be added without the wrapper, and that
-the wrapper cannot regress to the `||`-context version without a test failing.
+A step added without the wrapper aborts the stubbed run before `Done.`, however its call is
+spelled. A required step wrapped by mistake no longer aborts when it fails alone. Both make
+the test fail. The other half of the guarantee (that `optional_step` really keeps `-e` on
+inside the step) is `test/install-optional-step.test.sh` from step 1. Together they mean
+that a new optional step cannot be added without the wrapper, and that the wrapper cannot
+regress to the `||`-context version without a test failing.
 
 ## Alternatives rejected
 
