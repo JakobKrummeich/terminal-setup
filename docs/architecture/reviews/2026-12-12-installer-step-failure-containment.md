@@ -2,7 +2,11 @@
 
 **Date:** 2026-12-12
 **Scope:** `lib/install-common.sh`, `install-pi.sh`, `install-terminal.sh`, `test/*.test.sh` (installer tests)
-**Status:** Accepted and implemented (steps 1–4: `optional_step`, both installers, `test/install-step-policy.test.sh`)
+**Status:** Accepted and implemented (steps 1–4: `optional_step`, both installers, `test/install-step-policy.test.sh`).
+Deviations: `optional_step` runs `"$BASH"`, not a PATH lookup of `bash`; the rtk-link repro below
+was already guarded by `c71608e`, so the end-to-end tests (`test/install-pi-optional-steps.test.sh`,
+`test/install-terminal-optional-steps.test.sh`) fail a step through a missing `pi/pi-dash.service`
+template and a failing `cat` stub instead. The code is authoritative; the snippets below are the proposal.
 
 ## Context
 
