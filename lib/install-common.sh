@@ -20,6 +20,19 @@ link() { # link <repo-relative-src> <dest>
     echo "LINKED: $dest -> $src"
 }
 
+# WHY a child bash, not `( "$1" ) || …`: bash ignores set -e inside any function or
+# subshell run in a `||`/`if` context, so the step would run on past its own failures.
+# A fresh process honors -e; only its exit status crosses the boundary. "$BASH", not a
+# PATH lookup: the step runs in the same bash as the installer, whatever PATH holds.
+optional_step() { # optional_step <step-function>: failure → WARN, never aborts the installer
+    local status=0
+    # shellcheck disable=SC2016 # expanded by the child bash, not here
+    REPO="$REPO" "$BASH" -euo pipefail -c '. "$REPO/lib/install-common.sh"; "$1"' _ "$1" || status=$?
+    if [ "$status" -ne 0 ]; then
+        echo "WARN: $1 failed (exit $status) — skipped; fix the error above and re-run"
+    fi
+}
+
 install_shell_wsstate() {
     # Add a managed bash hook so shell panes report busy/idle to WezTerm.
     # Idempotent and repo-path-specific; re-running updates the sourced path.
