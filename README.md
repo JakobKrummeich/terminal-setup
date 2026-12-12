@@ -78,6 +78,11 @@ Run `install-pi.sh` as your normal user, **never with `sudo`**: everything it in
 per-user (`~/.pi`, `systemd --user`, `~/.bashrc`); under `sudo` it warns that those steps act as
 root.
 
+In both installers, optional steps warn and required steps abort: a failing optional step (pi
+version check, pi-dash, rtk, wsstate hook — run via `optional_step`) prints `WARN: <step> failed`
+and the install goes on, so one host quirk cannot skip the steps after it; the config links
+(`install_pi`, `install_wezterm`, `install_tmux`) are the install itself and fail loudly.
+
 **Minimum supported pi: 1.8.0** (`PI_MIN_VERSION` in `lib/install-common.sh`). context-cap
 bills its handoff writer's LLM call through `pi.appendUsage()` (new in 1.8.0 — on older pi
 the hard-cap backstop errors out once its writer call returns). `/handoff`

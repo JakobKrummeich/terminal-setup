@@ -8,6 +8,6 @@ REPO="$(cd "$(dirname "$0")" && pwd)"
 
 install_wezterm
 install_tmux
-install_shell_wsstate
+optional_step install_shell_wsstate     # optional: a failure warns, the links above stay
 
 echo "Done. Terminal config installed. Manual steps if flagged above: wezterm/tmux install; Windows stub stays manual (see README)."
