@@ -41,7 +41,6 @@ install-pi.sh     pi installer: pi config, pi-dash daemon, rtk, shell wsstate
 lib/              shared installer helpers
 docs/             specs + setup notes (agent-dashboard-spec.md, explorer-setup.md)
 docs/decisions/   why things are the way they are, incl. what was removed again
-docs/architecture/reviews/  dated architecture-review proposals (status in each)
 ```
 
 Tooling experiments (A/B runs measuring whether a tool earns its keep) live in a separate
