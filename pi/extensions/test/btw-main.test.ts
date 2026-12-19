@@ -137,6 +137,9 @@ for (const [label, extensionPaths] of [
 
 test("btw.ts registers nothing in a child session", async () => {
 	const { runInChildSession } = await import("../lib/child-context.ts");
+	const main = fakeExtensionAPI();
+	await loadExtension("../btw.ts", main.pi);
+	assert.ok(main.calls.includes("registerCommand"), "precondition: a main session load does register");
 	const api = fakeExtensionAPI();
 	await runInChildSession({ kind: "agent", contract: undefined }, () => loadExtension("../btw.ts", api.pi));
 	assert.deepEqual(api.calls, []);

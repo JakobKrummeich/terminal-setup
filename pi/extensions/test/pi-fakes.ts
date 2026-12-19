@@ -277,7 +277,11 @@ export interface FakeExtensionAPI {
 	commands: Map<string, CommandOptions>;
 	shortcuts: Map<string, ShortcutOptions>;
 	toolRenderers: ToolRendererResolver[];
-	/** Name of every `pi` member the extension called, in call order — what it did. */
+	/**
+	 * What the extension did, in call order: the name of every registration and
+	 * fire-and-forget `pi` member it called, `events.on` / `events.emit` included.
+	 * Pure queries (`getFlag`, `getActiveTools`, …) are not recorded.
+	 */
 	calls: string[];
 	/**
 	 * Run every handler registered for `event`, in order; returns what the last one
@@ -288,8 +292,8 @@ export interface FakeExtensionAPI {
 
 /**
  * A complete ExtensionAPI that records registrations; `calls` shows what an
- * extension did. An overridden member replaces the default whole, recording
- * included.
+ * extension did (queries excepted). An overridden member replaces the default
+ * whole, recording included.
  */
 export function fakeExtensionAPI(overrides: Partial<ExtensionAPI> = {}): FakeExtensionAPI {
 	const handlers = new Map<string, FakeHandler[]>();
@@ -298,6 +302,7 @@ export function fakeExtensionAPI(overrides: Partial<ExtensionAPI> = {}): FakeExt
 	const shortcuts = new Map<string, ShortcutOptions>();
 	const toolRenderers: ToolRendererResolver[] = [];
 	const calls: string[] = [];
+	const bus = createEventBus();
 	const record = (member: string) => void calls.push(member);
 	/** A fire-and-forget member: records its name, does nothing. */
 	const recorded = (member: string) => () => record(member);
@@ -367,7 +372,17 @@ export function fakeExtensionAPI(overrides: Partial<ExtensionAPI> = {}): FakeExt
 		getMcpServers: () => [],
 		registerVirtualModel: recorded("registerVirtualModel"),
 		unregisterVirtualModel: recorded("unregisterVirtualModel"),
-		events: createEventBus(),
+		// The real bus, so extensions can talk to each other; its use is recorded.
+		events: {
+			emit: (channel, data) => {
+				record("events.emit");
+				bus.emit(channel, data);
+			},
+			on: (channel, handler) => {
+				record("events.on");
+				return bus.on(channel, handler);
+			},
+		},
 	};
 
 	const emit = (event: string, payload: unknown = {}, ctx: ExtensionContext = fakeExtensionContext()) => {

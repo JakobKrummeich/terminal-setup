@@ -117,6 +117,17 @@ test("fakeExtensionAPI: fire-and-forget members are recorded no-ops, queries are
 	assert.equal((await api.pi.exec("true", [])).code, 0);
 });
 
+test("fakeExtensionAPI: pi.events is a working bus whose use is recorded", () => {
+	const api = fakeExtensionAPI();
+	const received: unknown[] = [];
+	const unsubscribe = api.pi.events.on("channel", (data) => void received.push(data));
+	api.pi.events.emit("channel", "first");
+	unsubscribe();
+	api.pi.events.emit("channel", "after unsubscribe");
+	assert.deepEqual(received, ["first"]);
+	assert.deepEqual(api.calls, ["events.on", "events.emit", "events.emit"]);
+});
+
 test("fakeExtensionAPI: handlers are kept per event, emit runs them in order, unsubscribe removes one", () => {
 	const api = fakeExtensionAPI();
 	const seen: string[] = [];
