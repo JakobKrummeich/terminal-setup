@@ -434,7 +434,8 @@ symlink farm into the installed pi, because Node's ESM resolver ignores
 Unit tests that need only pi's extension API take it from `test/pi-fakes.ts`:
 `fakeExtensionContext()` (+ `fakeExtensionToolContext()` /
 `fakeExtensionCommandContext()`), `fakeExtensionAPI()` and `loadExtension()`,
-with `TEST_MODEL` / `testModel()` as the one catalog model. The fakes are typed
+with `TEST_MODEL` / `testModel()` (and `TEST_FAST_MODEL` / `testFastModel()`
+when a test needs a second model) as the catalog models. The fakes are typed
 literals without a cast, so a pi upgrade that adds a required member fails
 `check.sh`'s typecheck in that one file; an ESLint rule (`no-restricted-syntax`
 in `tools/eslint.config.mjs`) rejects hand-rolled copies in other test files.
