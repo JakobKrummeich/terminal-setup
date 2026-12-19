@@ -160,7 +160,7 @@ export function loadExplorerCandidates(filePath: string): ExplorerCandidates {
  * Resolve explorer model and thinking level.
  *
  * Model precedence: PI_EXPLORER_MODEL env var → first `candidates` entry found in
- * the registry → parent model. Config errors never fail the tool: bad values fall
+ * the registry with provider auth configured (findFirstCandidate) → parent model. Config errors never fail the tool: bad values fall
  * back and surface as warning lines prepended to the tool result.
  */
 export function resolveExplorerConfig(
@@ -181,7 +181,7 @@ export function resolveExplorerConfig(
 	return { model, thinkingLevel, warnings, parentFallbackWarning: parentFallback };
 }
 
-/** PI_EXPLORER_MODEL, else the first registered candidate; undefined = use the parent model. Misses warn. */
+/** PI_EXPLORER_MODEL, else the first registered candidate with provider auth; undefined = use the parent model. Misses warn. */
 function configuredModel(
 	modelSpec: string | undefined,
 	registry: ModelRegistry,
