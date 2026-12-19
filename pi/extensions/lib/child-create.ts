@@ -164,12 +164,10 @@ export async function createChildSession(
  * The child's settings under the PARENT's project-trust decision, not
  * SettingsManager's default (trusted): pi gates <cwd>/.pi/extensions, project
  * settings/packages/skills and SYSTEM.md on it, and a child that trusted by
- * default ran an untrusted repo's extension code. Unknown (bare test ctx) =
- * untrusted: that only drops project-local resources; the other default runs
- * code the user never approved.
+ * default ran an untrusted repo's extension code.
  */
 function childSettingsManager(ctx: ExtensionContext, cwd: string, agentDir: string): SettingsManager {
-	return SettingsManager.create(cwd, agentDir, { projectTrusted: ctx.isProjectTrusted?.() ?? false });
+	return SettingsManager.create(cwd, agentDir, { projectTrusted: ctx.isProjectTrusted() });
 }
 
 /**

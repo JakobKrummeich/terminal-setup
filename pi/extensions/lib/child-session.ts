@@ -261,14 +261,14 @@ async function spawnChildRecord(
 	session.setSessionName(`${options.kind}#${id}`);
 	// Spawner = the session whose tool call runs right now: the main session, or
 	// an agent child when its own Explore call lands here (ctx is then the child's
-	// ExtensionContext). Optional chain: unit tests pass bare fake contexts.
-	const spawnerSid = ctx.sessionManager?.getSessionId();
+	// ExtensionContext).
+	const spawnerSid = ctx.sessionManager.getSessionId();
 	const sid = session.sessionManager.getSessionId();
 	const record: ChildRecord = {
 		id,
 		kind: options.kind,
 		sid,
-		rootSid: spawnerSid ? rootSidFor(liveChildren, spawnerSid) : sid,
+		rootSid: rootSidFor(liveChildren, spawnerSid),
 		session,
 		view: new ChildView(session, ctx.cwd),
 		description: params.description ?? labelFromPrompt(params.prompt),
@@ -277,7 +277,7 @@ async function spawnChildRecord(
 		running: false,
 	};
 	liveChildren.set(id, record);
-	if (spawnerSid) writeSpawnEvent(record, spawnerSid);
+	writeSpawnEvent(record, spawnerSid);
 	record.running = true;
 	return record;
 }

@@ -17,8 +17,7 @@ export interface ChildRecord {
 	sid: string;
 	/**
 	 * The main session's sid for this spawn tree — `root` in agent-runs.jsonl.
-	 * A child spawned by another child inherits the spawner's rootSid; falls back
-	 * to the child's own sid when the spawner is unknown (bare test contexts).
+	 * A child spawned by another child inherits the spawner's rootSid.
 	 */
 	rootSid: string;
 	session: AgentSession;
