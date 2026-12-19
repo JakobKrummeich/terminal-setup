@@ -180,11 +180,18 @@ test("loadExtension: unwraps the interop shape ({ default: { default: fn } })", 
 });
 
 test("loadExtension: the factory runs on every call, the module is evaluated once", async () => {
-	const file = writeExtension(`export default (pi) => { ${REGISTERS_SESSION_START} };`);
+	// The module counts its own top-level evaluations on globalThis.
+	const counter = `__piFakesEvaluations_${process.pid}`;
+	const evaluations = () => (globalThis as Record<string, unknown>)[counter];
+	const file = writeExtension(
+		`globalThis.${counter} = (globalThis.${counter} ?? 0) + 1;\n` +
+			`export default (pi) => { ${REGISTERS_SESSION_START} };`,
+	);
 	const api = fakeExtensionAPI();
 	await loadExtension(file, api.pi);
 	await loadExtension(file, api.pi);
-	assert.equal(api.handlers.get("session_start")?.length, 2);
+	assert.equal(api.handlers.get("session_start")?.length, 2, "the factory ran twice");
+	assert.equal(evaluations(), 1, "node's module cache: one evaluation");
 });
 
 test("loadExtension: a module without an extension factory fails loudly", async () => {
