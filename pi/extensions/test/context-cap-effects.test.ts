@@ -18,19 +18,20 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import test from "node:test";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { contextCapDir } from "../lib/agent-dir.ts";
+import { CONTEXT_CAP_TOOL_NAME } from "../lib/env.ts";
 import { HANDOFF_DEMAND_TYPE, SWAP_MARKER_TYPE } from "../lib/message-types.ts";
 import { at } from "./assert-helpers.ts";
-
-type Handler = (event: any, ctx: ExtensionContext) => unknown | Promise<unknown>;
-type ExecuteTool = (
-	id: string,
-	params: { markdown: string },
-	signal: AbortSignal | undefined,
-	onUpdate: unknown,
-	ctx: ExtensionContext,
-) => Promise<{ isError?: boolean; content: { text: string }[] }>;
+import { assistantMessage } from "./btw-fakes.ts";
+import {
+	fakeExtensionAPI,
+	fakeExtensionToolContext,
+	fakeModelRegistry,
+	fakeSessionManager,
+	fakeUI,
+	loadExtension,
+	testModel,
+} from "./pi-fakes.ts";
 
 interface Driver {
 	/**
@@ -49,25 +50,14 @@ interface Driver {
 }
 
 async function bind(): Promise<Driver> {
-	const module = await import("../context-cap.ts");
-	const defaultValue = module.default as unknown as ((pi: unknown) => void) | { default: (pi: unknown) => void };
-	const extension = typeof defaultValue === "function" ? defaultValue : defaultValue.default;
-	const handlers = new Map<string, Handler>();
-	let execute: ExecuteTool | undefined;
 	const log: string[] = [];
 	const sessionId = `effects-${process.pid}-${Math.random().toString(16).slice(2)}`;
-	const pi = {
-		on: (name: string, handler: Handler) => void handlers.set(name, handler),
-		registerTool: (tool: { execute: ExecuteTool }) => {
-			execute = tool.execute;
-		},
-		registerToolRenderer: () => undefined,
-		registerCommand: () => undefined,
-		sendMessage: (message: { content: string }) => void log.push(`send ${message.content.split("\n")[0]}`),
-		// The hard-cap writer bills its call (pi 1.8.0 appendUsage).
-		appendUsage: () => undefined,
-	};
-	extension(pi);
+	const api = fakeExtensionAPI({
+		sendMessage: (message) => void log.push(`send ${String(message.content).split("\n")[0]}`),
+	});
+	await loadExtension("../context-cap.ts", api.pi);
+	const tool = api.tools.get(CONTEXT_CAP_TOOL_NAME);
+	assert.ok(tool, "context_handoff tool registered");
 	const abort = new AbortController();
 	const driver: Driver = {
 		log,
@@ -82,7 +72,7 @@ async function bind(): Promise<Driver> {
 				usage: totalTokens === undefined ? undefined : { totalTokens },
 				timestamp: Date.now(),
 			};
-			return handlers.get("message_end")!({ type: "message_end", message: last }, ctx);
+			return api.emit("message_end", { type: "message_end", message: last }, ctx);
 		},
 		async turnEnd(toolResults, outcome = "completed") {
 			const event = {
@@ -94,46 +84,41 @@ async function bind(): Promise<Driver> {
 				context: {},
 				continue: false,
 			};
-			const result = (await handlers.get("turn_end")!(event, ctx)) as BoundaryLog | undefined;
+			const result = (await api.emit("turn_end", event, ctx)) as BoundaryLog | undefined;
 			if (result) logBoundary(log, result);
 			return result;
 		},
 		async handoff(markdown) {
-			const r = await execute!("h", { markdown }, undefined, undefined, ctx);
+			const r = (await tool.execute("h", { markdown }, undefined, undefined, ctx)) as HandoffResult;
 			return `${r.isError ? "error" : "ok"}: ${at(r.content, 0).text.split(":")[0]}`;
 		},
 	};
 	let last: unknown;
-	const ctx = {
-		model: { id: "test-model", provider: "test" },
-		modelRegistry: {
+	const ctx = fakeExtensionToolContext({
+		model: { ...testModel(), id: "test-model", provider: "test" },
+		modelRegistry: fakeModelRegistry({
 			complete: async () => {
 				if (driver.writer === "abort") {
 					abort.abort();
 					throw new Error("aborted");
 				}
 				if (driver.writer === "fail") throw new Error("provider down");
-				return {
-					role: "assistant",
-					content: [{ type: "text", text: "## Current Task\nMachine draft." }],
-					stopReason: "stop",
-					usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { total: 0 } },
-				};
+				return assistantMessage("## Current Task\nMachine draft.");
 			},
-		},
-		get signal() {
-			return abort.signal;
-		},
+		}),
+		signal: abort.signal,
 		getContextUsage: () =>
 			driver.usage.tokens == null ? undefined : { tokens: driver.usage.tokens, contextWindow: 1_000_000, percent: 0 },
-		sessionManager: { getSessionId: () => sessionId, getSessionDir: () => "" },
-		ui: {
-			setStatus: (_key: string, status: string) => void log.push(`status ${status}`),
-			notify: (message: string, level: string) => void log.push(`notify ${level} ${message}`),
-		},
-	} as unknown as ExtensionContext;
+		sessionManager: fakeSessionManager({ getSessionId: () => sessionId }),
+		ui: fakeUI({
+			setStatus: (_key, status) => void log.push(`status ${status}`),
+			notify: (message, level) => void log.push(`notify ${level} ${message}`),
+		}),
+	});
 	return driver;
 }
+
+type HandoffResult = { isError?: boolean; content: { text: string }[] };
 
 type BoundaryLog = {
 	entries: {

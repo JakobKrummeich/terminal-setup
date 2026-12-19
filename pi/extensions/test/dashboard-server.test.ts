@@ -25,11 +25,11 @@ process.env.PI_CODING_AGENT_DIR = mkdtempSync(path.join(tmpdir(), "pi-dash-agent
 process.env.PI_CODING_AGENT_SESSION_DIR = mkdtempSync(path.join(tmpdir(), "pi-dash-sessions-"));
 process.env.PI_OFFLINE = "1";
 
-import * as agentDashModule from "../agent-dash.ts";
 import { appendEvent } from "../lib/agent-runs.ts";
 import type { MetaResponse, SessionsResponse, TranscriptResponse, TreeResponse } from "../lib/dashboard-api.ts";
 import { type DashboardServer, startDashboardServer } from "../lib/dashboard-server.ts";
 import { at } from "./assert-helpers.ts";
+import { fakeExtensionAPI, fakeExtensionContext, fakeSessionManager, fakeUI, loadExtension } from "./pi-fakes.ts";
 
 /** The repo's real static UI (also sanity-checked by a test below). */
 const REAL_UI_DIR = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "../lib/dashboard-ui");
@@ -748,22 +748,19 @@ test("GET /api/meta: daemon identity — hostname, resolved sessionsRoot, pid, s
 test("agent-dash: PI_OFFLINE gates the daemon probe; the session-start row is still written", async () => {
 	const dir = projectDir(tempSessionsRoot());
 	const sessionFile = writeMinimalSession(dir, "main.jsonl", "main-sid", Date.now());
-	const handlers = new Map<string, (event: unknown, ctx: unknown) => void>();
-	const fakePi = { on: (name: string, handler: never) => void handlers.set(name, handler) };
-	type DashFn = (pi: unknown) => void;
-	const d = (agentDashModule as unknown as { default: DashFn | { default: DashFn } }).default;
-	(typeof d === "function" ? d : d.default)(fakePi);
+	const api = fakeExtensionAPI();
+	await loadExtension("../agent-dash.ts", api.pi);
 	const notifications: string[] = [];
-	const ctx = {
-		ui: { notify: (message: string) => void notifications.push(message) },
-		sessionManager: {
+	const ctx = fakeExtensionContext({
+		ui: fakeUI({ notify: (message) => void notifications.push(message) }),
+		sessionManager: fakeSessionManager({
 			getSessionDir: () => dir,
 			getSessionId: () => "main-sid",
 			getSessionFile: () => sessionFile,
-		},
-	};
+		}),
+	});
 	assert.equal(process.env.PI_OFFLINE, "1", "suite precondition");
-	handlers.get("session_start")!({ type: "session_start", reason: "startup" }, ctx);
+	api.emit("session_start", { type: "session_start", reason: "startup" }, ctx);
 	await new Promise((resolve) => setTimeout(resolve, 100));
 	assert.deepEqual(notifications, [], "gated probe must neither touch sockets nor notify");
 	const index = readFileSync(path.join(dir, "agent-runs.jsonl"), "utf8");

@@ -28,6 +28,14 @@ import { readRuns } from "../lib/agent-runs.ts";
 import { liveChildren, resetChildState, runChildTool } from "../lib/child-session.ts";
 import type { ChildRecord } from "../lib/child-types.ts";
 import { sleep } from "./harness.ts";
+import {
+	fakeExtensionContext,
+	fakeModelRegistry,
+	fakeSessionManager,
+	TEST_MODEL,
+	testFastModel,
+	testModel,
+} from "./pi-fakes.ts";
 
 // Replayed/live tool calls render through ToolExecutionComponent: needs a theme.
 initTheme(undefined, false);
@@ -67,7 +75,7 @@ async function makeCtx(rootSid: string, calls: string[] = []): Promise<Extension
 		authPath: path.join(dir, "auth.json"),
 		modelsPath: path.join(dir, "models.json"),
 	});
-	runtime.setRuntimeApiKey("anthropic", "test-key-not-used");
+	runtime.setRuntimeApiKey(TEST_MODEL[0], "test-key-not-used");
 	(runtime as unknown as { streamSimple: unknown }).streamSimple = (m: any, context: any) => {
 		const messages = withoutInitialSystemMessage(context.messages);
 		calls.push(JSON.stringify(messages));
@@ -107,20 +115,18 @@ async function makeCtx(rootSid: string, calls: string[] = []): Promise<Extension
 		})();
 		return stream;
 	};
-	return {
+	return fakeExtensionContext({
 		cwd: dir,
-		model: getModel("anthropic", "claude-opus-4-5")!,
+		model: testModel(),
 		thinkingLevel: "off",
 		// Real lookups: a reopened child resolves its saved model through the registry.
-		modelRegistry: {
+		modelRegistry: fakeModelRegistry({
 			runtime,
-			find: (provider: string, modelId: string) => getModel(provider as "anthropic", modelId as never),
+			find: (provider, modelId) => getModel(provider as "anthropic", modelId as never),
 			hasConfiguredAuth: () => true,
-			isUsingOAuth: () => false,
-		},
-		sessionManager: { getSessionId: () => rootSid },
-		ui: { notify() {} },
-	} as unknown as ExtensionContext;
+		}),
+		sessionManager: fakeSessionManager({ getSessionId: () => rootSid }),
+	});
 }
 
 const run = (ctx: ExtensionContext, prompt: string, extra: { description?: string; resume_id?: string } = {}, options = OPTIONS) =>
@@ -457,8 +463,8 @@ test("resume landing right after a reopen inserts its record gets child_running;
 
 test("reopened child keeps its own model and thinking level, not the parent's current ones", async () => {
 	const ctx = await makeCtx("root-model");
-	const modelA = getModel("anthropic", "claude-opus-4-5")!;
-	const modelB = getModel("anthropic", "claude-haiku-4-5")!;
+	const modelA = testModel();
+	const modelB = testFastModel();
 	const parent = ctx as unknown as { model: typeof modelA; thinkingLevel: string; modelRegistry: { find: unknown } };
 	parent.model = modelA;
 	parent.thinkingLevel = "low";

@@ -18,14 +18,14 @@ process.env.PI_CODING_AGENT_SESSION_DIR = mkdtempSync(path.join(tmpdir(), "pi-bt
 process.env.PI_OFFLINE = "1";
 
 import { createAssistantMessageEventStream, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
-import { getModel } from "@earendil-works/pi-ai/compat";
-import { type ExtensionContext, initTheme, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { initTheme, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { BTW_PREAMBLE, buildBtwMessages } from "../lib/btw-context.ts";
 import { childBtw, childBtwSource } from "../lib/btw-child.ts";
 import { BtwThread } from "../lib/btw-thread.ts";
 import { liveChildren, runChildTool } from "../lib/child-session.ts";
 import { assistantMessage, fakeRegistry, finish } from "./btw-fakes.ts";
 import { type ResponseStep, type ScriptedStep, sleep, textStep, toolStep } from "./harness.ts";
+import { fakeExtensionContext, fakeModelRegistry, TEST_MODEL, testModel } from "./pi-fakes.ts";
 
 const EXT_DIR = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 // The child loads subagent.ts (the contract injection = a forced system prompt).
@@ -47,7 +47,7 @@ async function makeCtx(script: ScriptedStep[], calls: unknown[][], forksAtCall: 
 		authPath: path.join(dir, "auth.json"),
 		modelsPath: path.join(dir, "models.json"),
 	});
-	runtime.setRuntimeApiKey("anthropic", "test-key-not-used");
+	runtime.setRuntimeApiKey(TEST_MODEL[0], "test-key-not-used");
 	let step = 0;
 	(runtime as unknown as { streamSimple: unknown }).streamSimple = (m: any, context: any) => {
 		calls.push(json(context.messages));
@@ -71,13 +71,12 @@ async function makeCtx(script: ScriptedStep[], calls: unknown[][], forksAtCall: 
 		})();
 		return stream;
 	};
-	return {
+	return fakeExtensionContext({
 		cwd: dir,
-		model: getModel("anthropic", "claude-opus-4-5")!,
+		model: testModel(),
 		thinkingLevel: "off",
-		modelRegistry: { runtime, find: () => undefined, isUsingOAuth: () => false },
-		ui: { notify() {} },
-	} as unknown as ExtensionContext;
+		modelRegistry: fakeModelRegistry({ runtime }),
+	});
 }
 
 test("child snapshot = the child's model context exactly (forced contract incl.); final answer in since", async () => {

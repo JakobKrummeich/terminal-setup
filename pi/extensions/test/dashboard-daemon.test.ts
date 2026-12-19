@@ -45,13 +45,20 @@ writeFileSync(
 chmodSync(SYSTEMCTL_STUB, 0o755);
 process.env.PI_AGENT_DASH_SYSTEMCTL = SYSTEMCTL_STUB;
 
-import * as agentDashModule from "../agent-dash.ts";
 import { dashPort } from "../agent-dash.ts";
 import type { MetaResponse, SessionsResponse } from "../lib/dashboard-api.ts";
 import { startDashboardServer } from "../lib/dashboard-server.ts";
 import { type CodeVersion, computeCodeVersion } from "../lib/dashboard-version.ts";
 import { sleep } from "./harness.ts";
 import { at } from "./assert-helpers.ts";
+import {
+	type FakeExtensionAPI,
+	fakeExtensionAPI,
+	fakeExtensionContext,
+	fakeSessionManager,
+	fakeUI,
+	loadExtension,
+} from "./pi-fakes.ts";
 
 const TEST_DIR = fileURLToPath(new URL(".", import.meta.url));
 const DAEMON = path.resolve(TEST_DIR, "../../dashboard-daemon.mjs");
@@ -239,31 +246,24 @@ test("agent-dash dashPort: unset/junk/out-of-range → 7357, so the probe never 
 	}
 });
 
-type Handler = (event: unknown, ctx: unknown) => void;
-
-function bindAgentDash(): Map<string, Handler> {
-	const handlers = new Map<string, Handler>();
-	const fakePi = { on: (name: string, handler: never) => void handlers.set(name, handler) };
-	// This test dir is ESM but the extension is checked as CJS; unwrap the
-	// interop default like explore.test.ts does.
-	type DashFn = (pi: unknown) => void;
-	const d = (agentDashModule as unknown as { default: DashFn | { default: DashFn } }).default;
-	(typeof d === "function" ? d : d.default)(fakePi);
-	return handlers;
+async function bindAgentDash(): Promise<FakeExtensionAPI> {
+	const api = fakeExtensionAPI();
+	await loadExtension("../agent-dash.ts", api.pi);
+	return api;
 }
 
 function fakeCtx(notifications: string[]) {
 	const dir = mkdtempSync(path.join(tmpdir(), "pi-daemon-probe-dir-"));
 	const sessionFile = path.join(dir, "main.jsonl");
 	writeFileSync(sessionFile, '{"type":"session"}\n');
-	return {
-		ui: { notify: (message: string) => void notifications.push(message) },
-		sessionManager: {
+	return fakeExtensionContext({
+		ui: fakeUI({ notify: (message) => void notifications.push(message) }),
+		sessionManager: fakeSessionManager({
 			getSessionDir: () => dir,
 			getSessionId: () => "probe-main",
 			getSessionFile: () => sessionFile,
-		},
-	};
+		}),
+	});
 }
 
 async function awaitNotifications(notifications: string[], count: number): Promise<string> {
@@ -275,17 +275,17 @@ async function awaitNotifications(notifications: string[], count: number): Promi
 
 /** Run one probe against `port` with PI_OFFLINE lifted; restores env + guard. */
 async function runProbe(port: number, notifications: string[], secondStart = false, expected = 1): Promise<void> {
-	const handlers = bindAgentDash();
+	const api = await bindAgentDash();
 	const savedOffline = process.env.PI_OFFLINE;
 	process.env.PI_AGENT_DASH_PORT = String(port);
 	delete process.env.PI_OFFLINE;
 	resetProbeGuard();
 	try {
-		handlers.get("session_start")!({ type: "session_start", reason: "startup" }, fakeCtx(notifications));
+		api.emit("session_start", { type: "session_start", reason: "startup" }, fakeCtx(notifications));
 		await awaitNotifications(notifications, expected);
 		if (secondStart) {
 			// /new, /resume etc. re-fire session_start — the probe must not repeat.
-			handlers.get("session_start")!({ type: "session_start", reason: "new" }, fakeCtx(notifications));
+			api.emit("session_start", { type: "session_start", reason: "new" }, fakeCtx(notifications));
 			await sleep(150);
 		}
 	} finally {

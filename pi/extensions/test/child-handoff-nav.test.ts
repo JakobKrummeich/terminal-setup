@@ -25,7 +25,6 @@ process.env.PI_CODING_AGENT_SESSION_DIR = mkdtempSync(path.join(tmpdir(), "pi-ha
 process.env.PI_OFFLINE = "1";
 
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { getModel } from "@earendil-works/pi-ai/compat";
 import {
 	type AgentSessionEvent,
 	initTheme,
@@ -45,6 +44,7 @@ import {
 } from "../lib/watch-viewport.ts";
 import { CONTEXT_CAP_TOOL_NAME } from "../lib/env.ts";
 import { type ResponseStep, type ScriptedStep, sleep, textStep, toolStep } from "./harness.ts";
+import { fakeExtensionContext, fakeModelRegistry, TEST_MODEL, testModel } from "./pi-fakes.ts";
 import { contextCapDir } from "../lib/agent-dir.ts";
 import { at } from "./assert-helpers.ts";
 
@@ -265,7 +265,7 @@ async function makeCtx(script: ScriptedStep[]): Promise<ExtensionContext> {
 		authPath: path.join(dir, "auth.json"),
 		modelsPath: path.join(dir, "models.json"),
 	});
-	runtime.setRuntimeApiKey("anthropic", "test-key-not-used");
+	runtime.setRuntimeApiKey(TEST_MODEL[0], "test-key-not-used");
 	let step = 0;
 	(runtime as unknown as { streamSimple: unknown }).streamSimple = (m: any) => {
 		const scripted = (script[step++] ?? textStep("(script exhausted)")) as ResponseStep;
@@ -302,12 +302,12 @@ async function makeCtx(script: ScriptedStep[]): Promise<ExtensionContext> {
 		})();
 		return stream;
 	};
-	return {
+	return fakeExtensionContext({
 		cwd: dir,
-		model: getModel("anthropic", "claude-opus-4-5")!,
+		model: testModel(),
 		thinkingLevel: "off",
-		modelRegistry: { runtime, find: () => undefined, isUsingOAuth: () => false },
-	} as unknown as ExtensionContext;
+		modelRegistry: fakeModelRegistry({ runtime }),
+	});
 }
 
 test("real child: a context-cap swap shows up as exactly one handoff anchor", async () => {

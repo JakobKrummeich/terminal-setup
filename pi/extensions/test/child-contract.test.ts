@@ -36,13 +36,20 @@ process.env.PI_CODING_AGENT_SESSION_DIR = mkdtempSync(path.join(tmpdir(), "pi-co
 process.env.PI_OFFLINE = "1";
 
 import { createAssistantMessageEventStream, getCurrentSystemPrompt, withoutInitialSystemMessage } from "@earendil-works/pi-ai";
-import { getModel } from "@earendil-works/pi-ai/compat";
 import { initTheme, ModelRuntime, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { AGENT_TOOL, liveChildren, runChildTool } from "../lib/child-session.ts";
-import * as subagentModule from "../subagent.ts";
 import { CHILD_CONTRACT } from "../subagent.ts";
 import { CONTEXT_CAP_TOOL_NAME } from "../lib/env.ts";
 import { type ResponseStep, type ScriptedStep, sleep, textStep, toolStep } from "./harness.ts";
+import {
+	fakeExtensionAPI,
+	fakeExtensionContext,
+	fakeExtensionToolContext,
+	fakeModelRegistry,
+	loadExtension,
+	TEST_MODEL,
+	testModel,
+} from "./pi-fakes.ts";
 import { contextCapDir } from "../lib/agent-dir.ts";
 import { at } from "./assert-helpers.ts";
 
@@ -111,7 +118,7 @@ async function makeCtx(script: ScriptedStep[], calls: CapturedCall[]): Promise<E
 		authPath: path.join(dir, "auth.json"),
 		modelsPath: path.join(dir, "models.json"),
 	});
-	runtime.setRuntimeApiKey("anthropic", "test-key-not-used");
+	runtime.setRuntimeApiKey(TEST_MODEL[0], "test-key-not-used");
 	let step = 0;
 	(runtime as unknown as { streamSimple: unknown }).streamSimple = (m: any, context: any) => {
 		calls.push({
@@ -156,16 +163,16 @@ async function makeCtx(script: ScriptedStep[], calls: CapturedCall[]): Promise<E
 		})();
 		return stream;
 	};
-	const parentModel = getModel("anthropic", "claude-opus-4-5")!;
-	return {
+	const parentModel = testModel();
+	return fakeExtensionContext({
 		cwd: dir,
 		model: parentModel,
 		thinkingLevel: "off",
-		modelRegistry: { runtime, find: () => undefined, isUsingOAuth: () => false },
-	} as unknown as ExtensionContext;
+		modelRegistry: fakeModelRegistry({ runtime }),
+	});
 }
 
-const resultText = (result: { content: Array<{ text?: string }> }) => result.content[0]?.text ?? "";
+const resultText = (result: { content: Array<{ type?: string; text?: string }> }) => result.content[0]?.text ?? "";
 
 /** Remove this child's handoff files and drop all child sessions (open handles). */
 function cleanup(childId: string | undefined) {
@@ -289,27 +296,17 @@ test("child contract names no tool that is unavailable to children", () => {
 // tool's `excludeTools: [AGENT_TOOL]` keeps nesting capped at one layer, and
 // only its `contract: CHILD_CONTRACT` tells the child it is a delegate.
 test("real Agent tool: the child gets CHILD_CONTRACT and no Agent tool of its own", async () => {
-	type Execute = (...args: unknown[]) => Promise<{ content: Array<{ text?: string }>; details?: unknown }>;
-	let agent: { execute: Execute } | undefined;
-	const pi = {
-		registerTool: (tool: { name: string; execute: Execute }) => {
-			if (tool.name === AGENT_TOOL) agent = tool;
-		},
-		registerToolRenderer: () => undefined,
-		registerShortcut: () => undefined,
-		on: () => undefined,
-	};
-	// ESM/CJS default-export unwrap, as in subagent-wiring.test.ts.
-	type Ext = (api: typeof pi) => void;
-	const d = (subagentModule as unknown as { default: Ext | { default: Ext } }).default;
-	(typeof d === "function" ? d : d.default)(pi);
+	const api = fakeExtensionAPI();
+	await loadExtension("../subagent.ts", api.pi);
+	const agent = api.tools.get(AGENT_TOOL);
 	assert.ok(agent, "subagent.ts registers the Agent tool");
 
 	const calls: CapturedCall[] = [];
 	const ctx = await makeCtx([textStep("agent done", 2)], calls);
 	let childId: string | undefined;
 	try {
-		const result = await agent.execute("call-1", { prompt: "nested?", description: "real agent" }, undefined, undefined, ctx);
+		const params = { prompt: "nested?", description: "real agent" };
+		const result = await agent.execute("call-1", params, undefined, undefined, fakeExtensionToolContext(ctx));
 		childId = (result.details as { id?: string }).id;
 		assert.match(resultText(result), /agent done/);
 		const record = liveChildren.get(childId!);

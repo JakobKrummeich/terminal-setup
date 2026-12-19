@@ -36,10 +36,10 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { getModel } from "@earendil-works/pi-ai/compat";
 import { initTheme, ModelRuntime, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { liveChildren, runChildTool } from "../lib/child-session.ts";
 import { type ResponseStep, type ScriptedStep, sleep, textStep, toolStep } from "./harness.ts";
+import { fakeExtensionContext, fakeModelRegistry, TEST_MODEL, testModel } from "./pi-fakes.ts";
 import { at } from "./assert-helpers.ts";
 
 const EXT_DIR = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
@@ -88,7 +88,7 @@ async function makeCtx(script: ScriptedStep[], calls: CapturedCall[]): Promise<E
 		authPath: path.join(dir, "auth.json"),
 		modelsPath: path.join(dir, "models.json"),
 	});
-	runtime.setRuntimeApiKey("anthropic", "test-key-not-used");
+	runtime.setRuntimeApiKey(TEST_MODEL[0], "test-key-not-used");
 	let step = 0;
 	(runtime as unknown as { streamSimple: unknown }).streamSimple = (m: any, context: any) => {
 		calls.push({ messages: JSON.stringify(context?.messages ?? []) });
@@ -128,13 +128,13 @@ async function makeCtx(script: ScriptedStep[], calls: CapturedCall[]): Promise<E
 		})();
 		return stream;
 	};
-	const parentModel = getModel("anthropic", "claude-opus-4-5")!;
-	return {
+	const parentModel = testModel();
+	return fakeExtensionContext({
 		cwd: dir,
 		model: parentModel,
 		thinkingLevel: "off",
-		modelRegistry: { runtime, find: () => undefined, isUsingOAuth: () => false },
-	} as unknown as ExtensionContext;
+		modelRegistry: fakeModelRegistry({ runtime }),
+	});
 }
 
 test("a real child has no timer tool: call errors fast, nothing blocks, no OSC", async () => {

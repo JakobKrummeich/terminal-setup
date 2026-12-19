@@ -2,7 +2,17 @@
 
 **Date:** 2026-12-19
 **Scope:** `pi/extensions/test/*.test.ts` (the 25 files listed under Finding), new `pi/extensions/test/pi-fakes.ts`, `pi/extensions/test/harness.ts` and `pi/extensions/test/btw-fakes.ts` (default model only), one `no-restricted-syntax` block in the protected `pi/extensions/test/tools/eslint.config.mjs`, and three optional chains in production: `pi/extensions/lib/child-create.ts:172`, `pi/extensions/lib/child-session.ts:265`, `pi/extensions/lib/child-reopen.ts:122`
-**Status:** Proposed — needs a human decision (step 1 edits the protected lint config), no code was changed
+**Status:** Accepted and implemented (steps 1–5 in one change: `pi-fakes.ts` + `pi-fakes.test.ts`, the lint rule, all 25 files migrated, the production optional chains removed).
+Deviations: no ratchet directives were ever added, because every file migrated in the same change — the rule was
+first run against the unmigrated tree and fired in exactly the 25 files listed below. `pi-fakes.ts` also exports
+`fakeExtensionToolContext()` / `fakeExtensionCommandContext()` (pi hands tools and commands those subtypes), and the
+collaborator fakes `fakeUI()`, `fakeSessionManager()`, `fakeModelRegistry()`, `fakeTheme()`; the lint rule's cast
+selector covers the two context subtypes too. pi's `ModelRegistry` and `Theme` are classes with private members, so
+their fakes are typed literals of the class's public surface re-branded with one local `as` (a new public member
+still fails the typecheck). `fakeExtensionAPI()` keeps every handler per event (`handlers: Map<string, handler[]>`,
+driven through `emit()`), and also records `commands`, `shortcuts` and `toolRenderers`. Step 5 also dropped the
+`spawnerSid` falsy branches in `child-session.ts` / `child-reopen.ts` that existed only for contexts without a
+`sessionManager`. The code is authoritative; the snippets below are the proposal.
 
 ## Context
 

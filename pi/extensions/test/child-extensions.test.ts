@@ -37,10 +37,10 @@ process.env.PI_CODING_AGENT_SESSION_DIR = mkdtempSync(path.join(tmpdir(), "pi-ch
 process.env.PI_OFFLINE = "1";
 
 import { createAssistantMessageEventStream, getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
-import { getModel } from "@earendil-works/pi-ai/compat";
 import { initTheme, ModelRuntime, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { liveChildren, runChildTool } from "../lib/child-session.ts";
 import { sleep, textStep, type ResponseStep } from "./harness.ts";
+import { fakeExtensionContext, fakeModelRegistry, fakeUI, TEST_MODEL, testModel } from "./pi-fakes.ts";
 
 const EXT_DIR = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 
@@ -117,7 +117,7 @@ async function makeCtx(calls: ChildCall[]): Promise<ExtensionContext> {
 		authPath: path.join(dir, "auth.json"),
 		modelsPath: path.join(dir, "models.json"),
 	});
-	runtime.setRuntimeApiKey("anthropic", "test-key-not-used");
+	runtime.setRuntimeApiKey(TEST_MODEL[0], "test-key-not-used");
 	(runtime as unknown as { streamSimple: unknown }).streamSimple = (m: any, context: any) => {
 		calls.push({
 			tools: getCurrentTools(context.messages).map((tool: { name: string }) => tool.name),
@@ -152,19 +152,19 @@ async function makeCtx(calls: ChildCall[]): Promise<ExtensionContext> {
 		})();
 		return stream;
 	};
-	return {
+	return fakeExtensionContext({
 		cwd: dir,
-		model: getModel("anthropic", "claude-opus-4-5")!,
+		model: testModel(),
 		thinkingLevel: "off",
-		modelRegistry: { runtime, find: () => undefined, isUsingOAuth: () => false },
+		modelRegistry: fakeModelRegistry({ runtime }),
 		// A failed extension load would otherwise only be notified and swallowed,
 		// leaving a missing marker tool to look like the behaviour under test.
-		ui: {
-			notify: (message: string) => {
+		ui: fakeUI({
+			notify: (message) => {
 				throw new Error(message);
 			},
-		},
-	} as unknown as ExtensionContext;
+		}),
+	});
 }
 
 /** The freshly spawned child's first LLM call; `prepare` adjusts the fake parent ctx first. */

@@ -119,9 +119,7 @@ function spawnRowSource(
 	ctx: ExtensionContext,
 	registry: ChildRegistry,
 ): ChildSource | undefined {
-	const spawnerSid = ctx.sessionManager?.getSessionId();
-	if (!spawnerSid) return undefined;
-	const root = rootSidFor(registry.liveChildren, spawnerSid);
+	const root = rootSidFor(registry.liveChildren, ctx.sessionManager.getSessionId());
 	const match = findSpawnsByLabel(childSessionDir(ctx.cwd), `${kind}#${id}`)
 		.filter(({ spawn }) => spawn.root === root && spawn.kind === kind)
 		.at(-1);

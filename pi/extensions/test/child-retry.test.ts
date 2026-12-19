@@ -34,12 +34,12 @@ process.env.PI_OFFLINE = "1";
 writeFileSync(path.join(AGENT_DIR, "settings.json"), JSON.stringify({ retry: { baseDelayMs: 10 } }));
 
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { getModel } from "@earendil-works/pi-ai/compat";
 import { initTheme, ModelRuntime, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { readRuns, type RunFinish } from "../lib/agent-runs.ts";
 import { liveChildren, runChildTool } from "../lib/child-session.ts";
 import { sleep } from "./harness.ts";
+import { fakeExtensionContext, fakeModelRegistry, fakeSessionManager, TEST_MODEL, testModel } from "./pi-fakes.ts";
 
 initTheme(undefined, false);
 
@@ -83,7 +83,7 @@ async function scriptedCtx(script: Step[]): Promise<Scripted> {
 		authPath: path.join(dir, "auth.json"),
 		modelsPath: path.join(dir, "models.json"),
 	});
-	runtime.setRuntimeApiKey("anthropic", "test-key-not-used");
+	runtime.setRuntimeApiKey(TEST_MODEL[0], "test-key-not-used");
 	let call = 0;
 	let releaseDead = () => {};
 	(runtime as unknown as { streamSimple: unknown }).streamSimple = (m: { api: string; provider: string; id: string }) => {
@@ -116,14 +116,13 @@ async function scriptedCtx(script: Step[]): Promise<Scripted> {
 		})();
 		return stream;
 	};
-	const ctx = {
+	const ctx = fakeExtensionContext({
 		cwd: dir,
-		model: getModel("anthropic", "claude-opus-4-5"),
+		model: testModel(),
 		thinkingLevel: "off",
-		modelRegistry: { runtime, find: () => undefined, isUsingOAuth: () => false },
-		ui: { notify: () => {} },
-		sessionManager: { getSessionId: () => "parent-sid" },
-	} as unknown as ExtensionContext;
+		modelRegistry: fakeModelRegistry({ runtime }),
+		sessionManager: fakeSessionManager({ getSessionId: () => "parent-sid" }),
+	});
 	return { ctx, releaseDead: () => releaseDead() };
 }
 

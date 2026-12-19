@@ -21,9 +21,7 @@ process.env.PI_CODING_AGENT_SESSION_DIR = mkdtempSync(path.join(tmpdir(), "pi-ex
 process.env.PI_OFFLINE = "1";
 
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { getModel } from "@earendil-works/pi-ai/compat";
 import { initTheme, ModelRuntime, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import * as exploreModule from "../explore.ts";
 import {
 	EXPLORER_TOOLS,
 	explorerModelsFile,
@@ -31,19 +29,30 @@ import {
 	resolveExplorerConfig,
 	resolveExplorerParallel,
 } from "../explore.ts";
-import { liveChildren, resetChildState, runChildTool } from "../lib/child-session.ts";
+import { EXPLORE_TOOL, liveChildren, resetChildState, runChildTool } from "../lib/child-session.ts";
 import type { ChildRecord } from "../lib/child-types.ts";
 import { nextChild, prevChild, resetWatchCursor, watchTarget } from "../lib/child-watch-cursor.ts";
 import { movePickerSelection } from "../lib/watch-viewport.ts";
 import type * as ChildSessionModule from "../lib/child-session.ts";
 import type * as ChildWatchCursorModule from "../lib/child-watch-cursor.ts";
 import { sleep } from "./harness.ts";
+import {
+	fakeExtensionAPI,
+	fakeExtensionContext,
+	fakeExtensionToolContext,
+	fakeModelRegistry,
+	fakeUI,
+	loadExtension,
+	TEST_MODEL,
+	testFastModel,
+	testModel,
+} from "./pi-fakes.ts";
 import { at } from "./assert-helpers.ts";
 
 // --- resolveExplorerConfig (pure) ---
 
-const parentModel = getModel("anthropic", "claude-opus-4-5")!;
-const fastModel = getModel("anthropic", "claude-haiku-4-5")!;
+const parentModel = testModel();
+const fastModel = testFastModel();
 
 /** Registry stub: knows exactly one (provider, modelId) pair, with auth configured. */
 const registryWith = (provider: string, modelId: string) => ({
@@ -67,7 +76,7 @@ test("resolveExplorerConfig: unset env → parent model with loud setup warning"
 	assert.equal(config.thinkingLevel, "low");
 	assert.equal(config.warnings.length, 1);
 	assert.match(at(config.warnings, 0), /WARNING: no dedicated explorer model configured/);
-	assert.match(at(config.warnings, 0), /anthropic\/claude-opus-4-5/);
+	assert.ok(at(config.warnings, 0).includes(TEST_MODEL.join("/")), "warning names the fallback model");
 	assert.equal(config.parentFallbackWarning, config.warnings[0]);
 });
 
@@ -277,7 +286,7 @@ async function makeCtx(slowMs: number, notifications: string[] = []): Promise<Ex
 		authPath: path.join(dir, "auth.json"),
 		modelsPath: path.join(dir, "models.json"),
 	});
-	runtime.setRuntimeApiKey("anthropic", "test-key-not-used");
+	runtime.setRuntimeApiKey(TEST_MODEL[0], "test-key-not-used");
 	(runtime as unknown as { streamSimple: unknown }).streamSimple = (m: any, context: any) => {
 		const stream = createAssistantMessageEventStream();
 		const slow = JSON.stringify(context?.messages ?? "").includes("SLOW-TASK");
@@ -308,13 +317,13 @@ async function makeCtx(slowMs: number, notifications: string[] = []): Promise<Ex
 		})();
 		return stream;
 	};
-	return {
+	return fakeExtensionContext({
 		cwd: dir,
 		model: parentModel,
 		thinkingLevel: "off",
-		modelRegistry: { runtime, find: () => undefined, isUsingOAuth: () => false },
-		ui: { notify: (message: string) => notifications.push(message) },
-	} as unknown as ExtensionContext;
+		modelRegistry: fakeModelRegistry({ runtime }),
+		ui: fakeUI({ notify: (message) => void notifications.push(message) }),
+	});
 }
 
 const AGENT_OPTIONS = { kind: "agent", busyGroup: "agent", excludeTools: ["Agent"] };
@@ -398,7 +407,7 @@ test("movePickerSelection wraps and clamps stale indices", () => {
 	assert.equal(movePickerSelection(-4, -1, 3), 2, "negative index clamps to 0 first");
 });
 
-const resultText = (result: { content: Array<{ text?: string }> }) => result.content[0]?.text ?? "";
+const resultText = (result: { content: Array<{ type?: string; text?: string }> }) => result.content[0]?.text ?? "";
 const isBusyError = (result: { details?: unknown }) =>
 	(result.details as { error?: string } | undefined)?.error === "child_busy";
 
@@ -735,21 +744,17 @@ test("config warnings prepend and parent fallback notifies user", async () => {
 	// makeCtx's registry finds nothing, so this spec guarantees a config warning.
 	process.env.PI_EXPLORER_MODEL = "nope/missing";
 	try {
-		let tool: any;
-		// This test dir is ESM ("type": "module") but ../explore.ts is checked as CJS,
-		// so tsc sees the default export behind an interop wrapper while node's ESM
-		// runtime hands it over directly. Unwrap whichever shape shows up.
-		type ExploreExtensionFn = (pi: { registerTool: (t: unknown) => void; registerToolRenderer: () => void }) => void;
-		const d = (exploreModule as unknown as { default: ExploreExtensionFn | { default: ExploreExtensionFn } })
-			.default;
-		const exploreExtension = typeof d === "function" ? d : d.default;
-		exploreExtension({ registerTool: (t: unknown) => (tool = t), registerToolRenderer: () => undefined });
+		const api = fakeExtensionAPI();
+		await loadExtension("../explore.ts", api.pi);
+		const tool = api.tools.get(EXPLORE_TOOL);
+		assert.ok(tool, "explore.ts registers the Explore tool");
+		const toolCtx = fakeExtensionToolContext(ctx);
 		const errored = await tool.execute(
 			"call-1",
 			{ prompt: "follow-up", resume_id: "no-such-id" },
 			undefined,
 			undefined,
-			ctx,
+			toolCtx,
 		);
 		assert.equal(errored.isError, true);
 		assert.ok(!resultText(errored).includes("[explorer]"), "error results must not carry config warnings");
@@ -758,7 +763,7 @@ test("config warnings prepend and parent fallback notifies user", async () => {
 			{ prompt: "lookup", description: "warn check" },
 			undefined,
 			undefined,
-			ctx,
+			toolCtx,
 		);
 		assert.match(resultText(ok), /^\[explorer\] PI_EXPLORER_MODEL "nope\/missing" not found/);
 		assert.match(resultText(ok), /WARNING: no dedicated explorer model configured/);
