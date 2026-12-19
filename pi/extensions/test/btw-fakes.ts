@@ -4,6 +4,7 @@
  * back a stream the test drives by hand, plus assistant-message builders.
  */
 import { type AssistantMessage, type AssistantMessageEventStream, createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import { TEST_MODEL } from "./pi-fakes.ts";
 
 export interface FakeCall {
 	model: any;
@@ -26,8 +27,8 @@ export function assistantMessage(
 		role: "assistant",
 		content: typeof content === "string" ? [{ type: "text", text: content }] : content,
 		api: "anthropic-messages",
-		provider: "anthropic",
-		model: "claude-opus-4-5",
+		provider: TEST_MODEL[0],
+		model: TEST_MODEL[1],
 		usage: {
 			input: 1,
 			output: 1,

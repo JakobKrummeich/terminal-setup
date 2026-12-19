@@ -23,6 +23,7 @@ import {
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { TEST_MODEL } from "./pi-fakes.ts";
 
 /** pi's ExtensionMode. Re-declared: the package root does not re-export the type. */
 export type ExtensionMode = "tui" | "rpc" | "json" | "print";
@@ -116,9 +117,9 @@ export interface TestSessionOptions {
 	retry?: { enabled?: boolean; maxRetries?: number; baseDelayMs?: number };
 	/**
 	 * Session model as `[provider, modelId]` from pi's catalog (default
-	 * anthropic/claude-opus-4-5: a 200k window, no native mid-conversation
-	 * tool changes — and still listed: pi 1.8.0 dropped claude-sonnet-4-5, the
-	 * default until then, from the catalog).
+	 * pi-fakes.ts TEST_MODEL, anthropic/claude-opus-4-5: a 200k window, no native
+	 * mid-conversation tool changes — and still listed: pi 1.8.0 dropped
+	 * claude-sonnet-4-5, the default until then, from the catalog).
 	 */
 	model?: [provider: string, modelId: string];
 	/**
@@ -182,7 +183,7 @@ export async function createTestSession(options: TestSessionOptions): Promise<Te
 		authPath: path.join(dir, "auth.json"),
 		modelsPath: path.join(dir, "models.json"),
 	});
-	const [provider, modelId] = options.model ?? ["anthropic", "claude-opus-4-5"];
+	const [provider, modelId] = options.model ?? TEST_MODEL;
 	modelRuntime.setRuntimeApiKey(provider, "test-key-not-used");
 	const model = getModel(provider as any, modelId as any);
 	if (!model) throw new Error(`test model not found: ${provider}/${modelId}`);
