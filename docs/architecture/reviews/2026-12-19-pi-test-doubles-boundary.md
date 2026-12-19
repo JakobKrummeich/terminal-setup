@@ -268,8 +268,8 @@ there is no reason left to hand-roll one.
   greppable: searching for `appendUsage` would not land on its default.
 - **A `node:test` file that greps the test sources** (`readFileSync` plus regexes, with the
   ratchet as a `Set` of file names). It would keep the check out of the protected `tools/`
-  path, but the repo's test-quality rule forbids tests whose only evidence is matched source
-  text. A regex also cannot tell code from a comment. And a ratchet entry for a deleted or
+  path, but its only evidence would be matched source text, and a regex cannot tell code from
+  a comment. And a ratchet entry for a deleted or
   renamed file is never visited by `readdirSync`, so it goes stale silently. The ESLint rule
   works on parsed code, and its inline directives cannot outlive their files. The cost is one
   human-approved edit to `tools/` in step 1.
