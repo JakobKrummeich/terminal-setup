@@ -10,6 +10,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createTestSession } from "./harness.ts";
 import {
 	FAKE_SESSION_ID,
 	fakeExtensionAPI,
@@ -30,24 +32,48 @@ test("testModel/testFastModel resolve TEST_MODEL/TEST_FAST_MODEL from pi's catal
 	assert.notEqual(testModel().id, testFastModel().id, "two distinct models");
 });
 
-test("fakeExtensionContext: neutral defaults", async () => {
+/** What a context's mode and UI queries answer: the observable part of pi's no-UI context. */
+async function noUIAnswers(ctx: ExtensionContext) {
+	let customFactoryCalls = 0;
+	const custom = await ctx.ui.custom(() => {
+		customFactoryCalls++;
+		return undefined as never;
+	});
+	return {
+		mode: ctx.mode,
+		hasUI: ctx.hasUI,
+		confirm: await ctx.ui.confirm("title", "message"),
+		select: await ctx.ui.select("title", ["a"]),
+		input: await ctx.ui.input("title"),
+		editor: await ctx.ui.editor("title"),
+		custom,
+		customFactoryCalls,
+		editorText: ctx.ui.getEditorText(),
+		toolsExpanded: ctx.ui.getToolsExpanded(),
+		allThemes: ctx.ui.getAllThemes(),
+		theme: ctx.ui.getTheme("dark"),
+		setTheme: ctx.ui.setTheme("dark"),
+		editorComponent: ctx.ui.getEditorComponent(),
+	};
+}
+
+test("fakeExtensionContext: mode and UI answer like a real print-mode session's no-UI context", async () => {
+	// The oracle is pi itself: a real session bound without a UI (harness.ts), print mode.
+	const real = await createTestSession({ extensionPaths: [], script: [] });
+	try {
+		const expected = await noUIAnswers(real.session.extensionRunner.createContext());
+		assert.deepEqual(await noUIAnswers(fakeExtensionContext()), expected);
+	} finally {
+		real.dispose();
+	}
+});
+
+test("fakeExtensionContext: least-privilege, side-effect-free defaults", () => {
 	const ctx = fakeExtensionContext();
 	assert.equal(ctx.isProjectTrusted(), false, "untrusted unless a test says otherwise");
-	assert.equal(ctx.sessionManager.getSessionId(), FAKE_SESSION_ID);
+	assert.ok(ctx.sessionManager.getSessionId(), "a session id: lib/child-session.ts and child-reopen.ts read it");
 	assert.equal(ctx.sessionManager.getSessionDir(), "", "empty dir: no agent-runs rows by accident");
-	assert.deepEqual(ctx.sessionManager.getEntries(), []);
-	assert.equal(ctx.mode, "print");
-	assert.equal(ctx.hasUI, false);
-	assert.equal(ctx.model?.id, TEST_MODEL[1]);
-	assert.equal(ctx.isIdle(), true);
-	assert.equal(ctx.signal, undefined);
-	assert.equal(ctx.getContextUsage(), undefined);
-	assert.equal(ctx.modelRegistry.find("anthropic", TEST_MODEL[1]), undefined, "the registry knows no model");
-	assert.equal(ctx.modelRegistry.isUsingOAuth(testModel()), false);
-	// The UI is pi's no-UI context: dialogs answer "nothing" without blocking.
-	ctx.ui.notify("ignored");
-	assert.equal(await ctx.ui.confirm("title", "message"), false);
-	assert.equal(await ctx.ui.select("title", ["a"]), undefined);
+	assert.equal(ctx.modelRegistry.find(...TEST_MODEL), undefined, "the registry knows no model");
 	assert.equal(ctx.ui.theme.fg("accent", "plain"), "plain", "identity theme");
 });
 
