@@ -10,7 +10,6 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import * as contextCapModule from "../context-cap.ts";
 import {
 	demandMessage,
 	MANUAL_DEMAND,
@@ -26,13 +25,7 @@ import {
 	HANDOFF_SUMMARY_TYPE,
 	SWAP_MARKER_TYPE,
 } from "../lib/message-types.ts";
-
-// ESM/CJS interop unwrap, same pattern as kill-switch.test.ts.
-type ExtensionFn = (pi: unknown) => void;
-function defaultExport(module: unknown): ExtensionFn {
-	const d = (module as { default: ExtensionFn | { default: ExtensionFn } }).default;
-	return typeof d === "function" ? d : d.default;
-}
+import { fakeExtensionAPI, loadExtension } from "./pi-fakes.ts";
 
 const CAPS = { soft: 1234, hard: 5678 } as ResolvedTriggers;
 const CAP_ORIGINS: CycleOrigin[] = ["soft", "silent", "hard-jump"];
@@ -93,20 +86,12 @@ test("handoff wire format is pinned: preamble text and persisted customTypes", (
 	);
 });
 
-test("context-cap owns /handoff: the command and the tool register together", () => {
-	const commands: string[] = [];
-	const tools: string[] = [];
-	const events: string[] = [];
-	defaultExport(contextCapModule)({
-		on: (name: string) => events.push(name),
-		registerCommand: (name: string) => commands.push(name),
-		registerTool: (tool: { name: string }) => tools.push(tool.name),
-		registerToolRenderer: () => {},
-		sendMessage: () => {},
-	});
-	assert.deepEqual(commands, ["handoff"]);
-	assert.deepEqual(tools, [CONTEXT_CAP_TOOL_NAME]);
+test("context-cap owns /handoff: the command and the tool register together", async () => {
+	const api = fakeExtensionAPI();
+	await loadExtension("../context-cap.ts", api.pi);
+	assert.deepEqual([...api.commands.keys()], ["handoff"]);
+	assert.deepEqual([...api.tools.keys()], [CONTEXT_CAP_TOOL_NAME]);
 	for (const name of ["agent_before_settle", "agent_settled", "session_shutdown"]) {
-		assert.ok(events.includes(name), `${name} handler registered`);
+		assert.ok(api.handlers.has(name), `${name} handler registered`);
 	}
 });

@@ -10,9 +10,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Theme, ToolRendererResolver, ToolRenderers } from "@earendil-works/pi-coding-agent";
-import * as exploreModule from "../explore.ts";
-import * as subagentModule from "../subagent.ts";
-import * as timerModule from "../timer.ts";
 import { AGENT_TOOL, EXPLORE_TOOL } from "../lib/child-session.ts";
 import { createCapSession } from "../lib/context-cap-session.ts";
 import { handoffCallSummary, registerHandoffTool } from "../lib/context-cap-tool.ts";
@@ -24,9 +21,11 @@ import {
 	registerCompactCallRenderer,
 	renderCompactCall,
 } from "../lib/tool-call-render.ts";
+import { type FakeExtensionAPI, fakeExtensionAPI, loadExtension } from "./pi-fakes.ts";
 
-type Tool = ToolRenderers & { name: string };
-type ExtensionFn = (pi: unknown) => void;
+const EXPLORE = "../explore.ts";
+const SUBAGENT = "../subagent.ts";
+const TIMER = "../timer.ts";
 
 // Marks colour + bold so the assertions see which part got which style.
 const theme = {
@@ -34,35 +33,14 @@ const theme = {
 	bold: (text: string) => `*${text}*`,
 } as unknown as Theme;
 
-// Same ESM/CJS default-export unwrap as kill-switch.test.ts.
-function defaultExport(module: unknown): ExtensionFn {
-	const d = (module as { default: ExtensionFn | { default: ExtensionFn } }).default;
-	return typeof d === "function" ? d : d.default;
-}
-
 /** What an extension registered: its tools and its renderer resolvers. */
-interface Registered {
-	tools: Map<string, Tool>;
-	resolvers: ToolRendererResolver[];
-}
+type Registered = Pick<FakeExtensionAPI, "tools" | "toolRenderers">;
 
-function stubPi(): Registered & { pi: Record<string, unknown> } {
-	const tools = new Map<string, Tool>();
-	const resolvers: ToolRendererResolver[] = [];
-	const pi = {
-		registerTool: (tool: Tool) => void tools.set(tool.name, tool),
-		registerToolRenderer: (resolver: ToolRendererResolver) => void resolvers.push(resolver),
-		registerShortcut: () => undefined,
-		registerCommand: () => undefined,
-		on: () => undefined,
-	};
-	return { pi, tools, resolvers };
-}
-
-function registered(extension: ExtensionFn): Registered {
-	const stub = stubPi();
-	extension(stub.pi);
-	return stub;
+/** Run an extension's factory against a fresh fake pi. */
+async function registered(modulePath: string): Promise<FakeExtensionAPI> {
+	const api = fakeExtensionAPI();
+	await loadExtension(modulePath, api.pi);
+	return api;
 }
 
 /** pi's ExtensionRunner.resolveToolRenderers: resolvers in order, then `base`. */
@@ -73,8 +51,8 @@ function resolve(resolvers: ToolRendererResolver[], name: string, base: () => To
 }
 
 /** The call row pi would draw for `name`, the registered tool as the base like pi's own lookup. */
-function renderCallOf({ tools, resolvers }: Registered, name: string): (args: unknown) => string {
-	const renderCall = resolve(resolvers, name, () => tools.get(name))?.renderCall;
+function renderCallOf({ tools, toolRenderers }: Registered, name: string): (args: unknown) => string {
+	const renderCall = resolve(toolRenderers, name, () => tools.get(name))?.renderCall;
 	assert.ok(renderCall, `${name} must resolve to a renderCall`);
 	return (args) => renderCall(args, theme, {} as never).render(200).join("\n").trimEnd();
 }
@@ -108,11 +86,11 @@ test("childCallSummary: description, else prompt start; resume marked; partial a
 });
 
 for (const [label, module, name] of [
-	["Explore", exploreModule, EXPLORE_TOOL],
-	["Agent", subagentModule, AGENT_TOOL],
+	["Explore", EXPLORE, EXPLORE_TOOL],
+	["Agent", SUBAGENT, AGENT_TOOL],
 ] as const) {
-	test(`${label} call row: one line, label only — never the whole prompt`, () => {
-		const render = renderCallOf(registered(defaultExport(module)), name);
+	test(`${label} call row: one line, label only — never the whole prompt`, async () => {
+		const render = renderCallOf(await registered(module), name);
 		assert.equal(
 			render({ prompt: LONG_PROMPT, description: "map the render path" }),
 			`<toolTitle>*${name}*</> <muted>map the render path</>`,
@@ -124,8 +102,8 @@ for (const [label, module, name] of [
 	});
 }
 
-test("timer call row: action, seconds and name", () => {
-	const render = renderCallOf(registered(defaultExport(timerModule)), "timer");
+test("timer call row: action, seconds and name", async () => {
+	const render = renderCallOf(await registered(TIMER), "timer");
 	assert.equal(render({ action: "set", seconds: 300, name: "build" }), "<toolTitle>*timer*</> <muted>set 300s · build</>");
 	assert.equal(render({ action: "set", seconds: 45 }), "<toolTitle>*timer*</> <muted>set 45s</>");
 	assert.equal(render({ action: "cancel" }), "<toolTitle>*timer*</> <muted>cancel</>");
@@ -133,8 +111,8 @@ test("timer call row: action, seconds and name", () => {
 });
 
 test("context_handoff call row: line count, never the handoff body", () => {
-	const stub = stubPi();
-	registerHandoffTool(stub.pi as never, createCapSession({ sendMessage: () => undefined, appendUsage: () => undefined }));
+	const stub = fakeExtensionAPI();
+	registerHandoffTool(stub.pi, createCapSession(stub.pi));
 	const render = renderCallOf(stub, CONTEXT_CAP_TOOL_NAME);
 	assert.equal(
 		render({ markdown: "## Current Task\nBODY-SENTINEL\n\n## Next\n- x\n" }),
@@ -145,29 +123,29 @@ test("context_handoff call row: line count, never the handoff body", () => {
 	assert.equal(handoffCallSummary(undefined), "");
 });
 
-test("the tools carry no renderCall of their own: the row comes from the resolver", () => {
-	for (const module of [exploreModule, subagentModule, timerModule]) {
-		const { tools } = registered(defaultExport(module));
+test("the tools carry no renderCall of their own: the row comes from the resolver", async () => {
+	for (const module of [EXPLORE, SUBAGENT, TIMER]) {
+		const { tools } = await registered(module);
 		for (const tool of tools.values()) assert.equal(tool.renderCall, undefined, tool.name);
 	}
 });
 
-test("resolver keeps the registered tool's other renderers (Explore renderResult)", () => {
-	const explore = registered(defaultExport(exploreModule));
+test("resolver keeps the registered tool's other renderers (Explore renderResult)", async () => {
+	const explore = await registered(EXPLORE);
 	const tool = explore.tools.get(EXPLORE_TOOL);
 	assert.ok(tool?.renderResult);
-	const resolved = resolve(explore.resolvers, EXPLORE_TOOL, () => tool);
+	const resolved = resolve(explore.toolRenderers, EXPLORE_TOOL, () => tool);
 	assert.equal(resolved?.renderResult, tool.renderResult);
 	assert.ok(resolved?.renderCall);
 });
 
-test("resolver draws the row when the tool is not registered (resumed session, kill switch)", () => {
+test("resolver draws the row when the tool is not registered (resumed session, kill switch)", async () => {
 	const prior = process.env.PI_EXPLORE_DISABLE;
 	process.env.PI_EXPLORE_DISABLE = "1";
 	try {
-		const explore = registered(defaultExport(exploreModule));
+		const explore = await registered(EXPLORE);
 		assert.equal(explore.tools.size, 0, "kill switch: no tool");
-		const render = renderCallOf({ tools: new Map(), resolvers: explore.resolvers }, EXPLORE_TOOL);
+		const render = renderCallOf({ tools: new Map(), toolRenderers: explore.toolRenderers }, EXPLORE_TOOL);
 		assert.equal(render({ description: "old call" }), `<toolTitle>*${EXPLORE_TOOL}*</> <muted>old call</>`);
 	} finally {
 		if (prior === undefined) delete process.env.PI_EXPLORE_DISABLE;
@@ -176,15 +154,15 @@ test("resolver draws the row when the tool is not registered (resumed session, k
 });
 
 test("registerCompactCallRenderer: other names fall through to next(); an existing renderCall wins", () => {
-	const stub = stubPi();
-	registerCompactCallRenderer(stub.pi as never, "mine", () => "summary");
+	const stub = fakeExtensionAPI();
+	registerCompactCallRenderer(stub.pi, "mine", () => "summary");
 	const other: ToolRenderers = { renderShell: "self" };
-	assert.equal(resolve(stub.resolvers, "read", () => other), other, "non-matching name: next() untouched");
-	assert.equal(resolve(stub.resolvers, "read", () => undefined), undefined);
+	assert.equal(resolve(stub.toolRenderers, "read", () => other), other, "non-matching name: next() untouched");
+	assert.equal(resolve(stub.toolRenderers, "read", () => undefined), undefined);
 	const theirs: ToolRenderers["renderCall"] = () => {
 		throw new Error("not called");
 	};
-	const filled = resolve(stub.resolvers, "mine", () => ({ renderShell: "self", renderCall: theirs }));
+	const filled = resolve(stub.toolRenderers, "mine", () => ({ renderShell: "self", renderCall: theirs }));
 	assert.equal(filled?.renderCall, theirs, "fills in only");
 	assert.equal(filled?.renderShell, "self");
 });

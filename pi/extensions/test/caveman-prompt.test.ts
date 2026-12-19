@@ -13,18 +13,8 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import * as cavemanModule from "../caveman-prompt.ts";
 import { cavemanize, findToolsMarker } from "../caveman-prompt.ts";
-
-/**
- * This test dir is ESM ("type": "module") but ../caveman-prompt.ts is checked as
- * CJS, so tsc sees the default export behind an interop wrapper while node's ESM
- * runtime hands it over directly. Unwrap whichever shape shows up (same dance as
- * explore.test.ts).
- */
-type ExtensionFn = (pi: unknown) => void;
-const defaultExport = (cavemanModule as unknown as { default: ExtensionFn | { default: ExtensionFn } }).default;
-const cavemanExtension: ExtensionFn = typeof defaultExport === "function" ? defaultExport : defaultExport.default;
+import { fakeExtensionAPI, loadExtension } from "./pi-fakes.ts";
 
 const PREAMBLE_START = "# RULE HOW TO RESPOND — ALWAYS ACTIVE";
 
@@ -97,22 +87,15 @@ test("first marker wins, so a marker quoted in a context file cannot move the cu
 });
 
 test("extension registers a before_agent_start handler that forces the prompt", async () => {
-	const handlers: Record<string, (event: any, ctx: any) => Promise<unknown>> = {};
-	cavemanExtension({
-		on: (event: string, handler: (event: any, ctx: any) => Promise<unknown>) => {
-			handlers[event] = handler;
-			return () => {}; // pi hands back an unsubscribe function
-		},
-	} as any);
+	const api = fakeExtensionAPI();
+	await loadExtension("../caveman-prompt.ts", api.pi);
+	assert.ok(api.handlers.has("before_agent_start"), "before_agent_start must be registered");
 
-	const handler = handlers.before_agent_start;
-	assert.ok(handler, "before_agent_start must be registered");
-
-	const result: any = await handler({ type: "before_agent_start", systemPrompt: SECTIONED_PROMPT }, {});
+	const result = await api.emit("before_agent_start", { type: "before_agent_start", systemPrompt: SECTIONED_PROMPT });
 	assert.ok(result.systemPrompt.startsWith(PREAMBLE_START));
 
 	// Unknown shape: return nothing at all rather than an empty override.
-	assert.equal(await handler({ type: "before_agent_start", systemPrompt: "custom prompt" }, {}), undefined);
+	assert.equal(await api.emit("before_agent_start", { type: "before_agent_start", systemPrompt: "custom prompt" }), undefined);
 });
 
 test("the installed pi's real system prompt is still recognized", async () => {

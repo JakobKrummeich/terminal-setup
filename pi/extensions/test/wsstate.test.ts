@@ -24,40 +24,29 @@
  *    same pattern as shell/wsstate.sh.
  *
  * The extension is pure event wiring on ExtensionAPI, so these tests drive it
- * through a recording stub (kill-switch.test.ts pattern) and intercept
+ * through the recording fake pi (pi-fakes.ts) and intercept
  * process.stdout.write to read the escape sequences it emits.
  */
 
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import * as wsstateModule from "../wsstate.ts";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { at } from "./assert-helpers.ts";
-
-type Handler = (event?: unknown, ctx?: unknown) => void;
+import { type FakeExtensionAPI, fakeExtensionAPI, fakeExtensionContext, loadExtension } from "./pi-fakes.ts";
 
 /** Handlers see the live ExtensionContext; only .mode matters here. */
-const TUI_CTX = { mode: "tui" };
-type ExtensionFn = (pi: { on: (event: string, handler: Handler) => void }) => void;
+const TUI_CTX = fakeExtensionContext({ mode: "tui" });
 
-// ESM/CJS interop unwrap, same pattern as kill-switch.test.ts.
-function defaultExport(module: unknown): ExtensionFn {
-	const d = (module as { default: ExtensionFn | { default: ExtensionFn } }).default;
-	return typeof d === "function" ? d : d.default;
+/** Instantiate the extension against a fake pi; returns it with the captured handlers. */
+async function loadWsstate(): Promise<FakeExtensionAPI> {
+	const api = fakeExtensionAPI();
+	await loadExtension("../wsstate.ts", api.pi);
+	return api;
 }
 
-const wsstateExtension = defaultExport(wsstateModule);
-
-/** Instantiate the extension against a stub pi; returns the captured handlers. */
-function loadWsstate(): Map<string, Handler> {
-	const handlers = new Map<string, Handler>();
-	wsstateExtension({ on: (event, handler) => handlers.set(event, handler) });
-	return handlers;
-}
-
-function fire(handlers: Map<string, Handler>, event: string, payload?: unknown, ctx: unknown = TUI_CTX): void {
-	const handler = handlers.get(event);
-	assert.ok(handler, `extension subscribed to ${event}`);
-	handler(payload, ctx);
+function fire(api: FakeExtensionAPI, event: string, payload?: unknown, ctx: ExtensionContext = TUI_CTX): void {
+	assert.ok(api.handlers.has(event), `extension subscribed to ${event}`);
+	api.emit(event, payload, ctx);
 }
 
 // Event payloads mirror what agent-session.js actually emits: args ride on
@@ -79,15 +68,15 @@ const timerEnd = (toolCallId: string, isError = false) => ({
 
 /** One full timer tool call: start (with args) then end (without). */
 function timerCall(
-	handlers: Map<string, Handler>,
+	api: FakeExtensionAPI,
 	id: string,
 	action: string,
 	seconds?: number | string,
 	isError = false,
-	ctx: unknown = TUI_CTX,
+	ctx: ExtensionContext = TUI_CTX,
 ): void {
-	fire(handlers, "tool_execution_start", timerStart(id, action, seconds), ctx);
-	fire(handlers, "tool_execution_end", timerEnd(id, isError), ctx);
+	fire(api, "tool_execution_start", timerStart(id, action, seconds), ctx);
+	fire(api, "tool_execution_end", timerEnd(id, isError), ctx);
 }
 
 /** Must match WAKE_GRACE_MS in wsstate.ts. */
@@ -133,26 +122,26 @@ function emitted(fn: () => void): string[] {
 }
 
 /** withEnv from kill-switch.test.ts: force one env var, restore afterwards. */
-function withEnv(name: string, value: string | undefined, fn: () => void): void {
+async function withEnv(name: string, value: string | undefined, fn: () => Promise<void>): Promise<void> {
 	const prior = process.env[name];
 	if (value === undefined) delete process.env[name];
 	else process.env[name] = value;
 	try {
-		fn();
+		await fn();
 	} finally {
 		if (prior === undefined) delete process.env[name];
 		else process.env[name] = prior;
 	}
 }
 
-test("run lifecycle: busy from agent_start until agent_settled; agent_end is ignored", () => {
-	withEnv("TMUX", undefined, () => {
-		const h = loadWsstate();
+test("run lifecycle: busy from agent_start until agent_settled; agent_end is ignored", async () => {
+	await withEnv("TMUX", undefined, async () => {
+		const h = await loadWsstate();
 		assert.deepEqual(emitted(() => fire(h, "session_start")), ["idle"]);
 		assert.deepEqual(emitted(() => fire(h, "agent_start")), ["busy"]);
 		// Retry / compaction / queued continuation may still follow agent_end,
 		// so it must not end "busy" — the extension does not even listen.
-		assert.equal(h.has("agent_end"), false, "agent_end must not drive wsstate");
+		assert.equal(h.handlers.has("agent_end"), false, "agent_end must not drive wsstate");
 		assert.deepEqual(emitted(() => fire(h, "agent_settled", { type: "agent_settled" })), ["idle"]);
 		// Every event writes the derived state, unchanged or not.
 		assert.deepEqual(emitted(() => fire(h, "agent_settled", { type: "agent_settled" })), ["idle"]);
@@ -161,10 +150,10 @@ test("run lifecycle: busy from agent_start until agent_settled; agent_end is ign
 	});
 });
 
-test("a successful timer set parks the settled agent as waiting; the wake run consumes the park", (t) => {
-	withEnv("TMUX", undefined, () => {
+test("a successful timer set parks the settled agent as waiting; the wake run consumes the park", async (t) => {
+	await withEnv("TMUX", undefined, async () => {
 		const tick = mockClock(t);
-		const h = loadWsstate();
+		const h = await loadWsstate();
 		fire(h, "session_start");
 		fire(h, "agent_start");
 		// Armed mid-run: still busy.
@@ -180,10 +169,10 @@ test("a successful timer set parks the settled agent as waiting; the wake run co
 	});
 });
 
-test("numeric-string seconds park like numbers — timer.ts gets them converted", (t) => {
-	withEnv("TMUX", undefined, () => {
+test("numeric-string seconds park like numbers — timer.ts gets them converted", async (t) => {
+	await withEnv("TMUX", undefined, async () => {
 		const tick = mockClock(t);
-		const h = loadWsstate();
+		const h = await loadWsstate();
 		fire(h, "session_start");
 		fire(h, "agent_start");
 		timerCall(h, "t1", "set", "300");
@@ -192,10 +181,10 @@ test("numeric-string seconds park like numbers — timer.ts gets them converted"
 	});
 });
 
-test("retries and continuations inside one run keep the park", (t) => {
-	withEnv("TMUX", undefined, () => {
+test("retries and continuations inside one run keep the park", async (t) => {
+	await withEnv("TMUX", undefined, async () => {
 		mockClock(t);
-		const h = loadWsstate();
+		const h = await loadWsstate();
 		fire(h, "session_start");
 		fire(h, "agent_start");
 		timerCall(h, "t1", "set", 60);
@@ -205,10 +194,10 @@ test("retries and continuations inside one run keep the park", (t) => {
 	});
 });
 
-test("a human-started run before the deadline keeps the park — timer.ts keeps the timer", (t) => {
-	withEnv("TMUX", undefined, () => {
+test("a human-started run before the deadline keeps the park — timer.ts keeps the timer", async (t) => {
+	await withEnv("TMUX", undefined, async () => {
 		const tick = mockClock(t);
-		const h = loadWsstate();
+		const h = await loadWsstate();
 		fire(h, "session_start");
 		fire(h, "agent_start");
 		timerCall(h, "t1", "set", 60);
@@ -220,10 +209,10 @@ test("a human-started run before the deadline keeps the park — timer.ts keeps 
 	});
 });
 
-test("a timer that expires mid-run (wake delivered as steer) leaves the settled agent idle at once", (t) => {
-	withEnv("TMUX", undefined, () => {
+test("a timer that expires mid-run (wake delivered as steer) leaves the settled agent idle at once", async (t) => {
+	await withEnv("TMUX", undefined, async () => {
 		const tick = mockClock(t);
-		const h = loadWsstate();
+		const h = await loadWsstate();
 		fire(h, "session_start");
 		fire(h, "agent_start");
 		timerCall(h, "t1", "set", 60);
@@ -233,10 +222,10 @@ test("a timer that expires mid-run (wake delivered as steer) leaves the settled 
 	});
 });
 
-test("a lost wake turns into idle once the deadline grace passes", (t) => {
-	withEnv("TMUX", undefined, () => {
+test("a lost wake turns into idle once the deadline grace passes", async (t) => {
+	await withEnv("TMUX", undefined, async () => {
 		const tick = mockClock(t);
-		const h = loadWsstate();
+		const h = await loadWsstate();
 		fire(h, "session_start");
 		fire(h, "agent_start");
 		timerCall(h, "t1", "set", 60);
@@ -251,7 +240,7 @@ test("timer.ts's longest set (2147483 s) stays waiting — the fallback timeout 
 	// 2^31-1 ms to 1 ms. timer.ts accepts up to 2147483 s (and its refusal text
 	// names exactly that value), so deadline + WAKE_GRACE_MS overflowed and the
 	// fallback ended the park ~1 ms after the set.
-	const h = loadWsstate();
+	const h = await loadWsstate();
 	fire(h, "session_start");
 	fire(h, "agent_start");
 	timerCall(h, "t1", "set", 2_147_483);
@@ -264,10 +253,10 @@ test("timer.ts's longest set (2147483 s) stays waiting — the fallback timeout 
 	}
 });
 
-test("a later set replaces the deadline; cancel and session_shutdown end the park and its fallback", (t) => {
-	withEnv("TMUX", undefined, () => {
+test("a later set replaces the deadline; cancel and session_shutdown end the park and its fallback", async (t) => {
+	await withEnv("TMUX", undefined, async () => {
 		const tick = mockClock(t);
-		const h = loadWsstate();
+		const h = await loadWsstate();
 		fire(h, "session_start");
 
 		fire(h, "agent_start");
@@ -294,9 +283,9 @@ test("a later set replaces the deadline; cancel and session_shutdown end the par
 	});
 });
 
-test("cancel disarms; errored, foreign, arg-less, seconds-less and stale timer calls never arm", () => {
-	withEnv("TMUX", undefined, () => {
-		const h = loadWsstate();
+test("cancel disarms; errored, foreign, arg-less, seconds-less and stale timer calls never arm", async () => {
+	await withEnv("TMUX", undefined, async () => {
+		const h = await loadWsstate();
 		fire(h, "session_start");
 
 		fire(h, "agent_start");
@@ -330,19 +319,19 @@ test("cancel disarms; errored, foreign, arg-less, seconds-less and stale timer c
 	});
 });
 
-test("outside the TUI a successful set arms nothing — timer blocked, the wait is already over", () => {
-	withEnv("TMUX", undefined, () => {
-		const h = loadWsstate();
+test("outside the TUI a successful set arms nothing — timer blocked, the wait is already over", async () => {
+	await withEnv("TMUX", undefined, async () => {
+		const h = await loadWsstate();
 		fire(h, "session_start");
 		fire(h, "agent_start");
-		timerCall(h, "t1", "set", 60, false, { mode: "print" });
+		timerCall(h, "t1", "set", 60, false, fakeExtensionContext({ mode: "print" }));
 		assert.deepEqual(emitted(() => fire(h, "agent_settled")), ["idle"]);
 	});
 });
 
-test("an open dialog is blocked — over busy and waiting; custom overlays never block", () => {
-	withEnv("TMUX", undefined, () => {
-		const h = loadWsstate();
+test("an open dialog is blocked — over busy and waiting; custom overlays never block", async () => {
+	await withEnv("TMUX", undefined, async () => {
+		const h = await loadWsstate();
 		fire(h, "session_start");
 
 		fire(h, "agent_start");
@@ -361,18 +350,18 @@ test("an open dialog is blocked — over busy and waiting; custom overlays never
 	});
 });
 
-test("escape sequence: bare OSC outside tmux, DCS passthrough with doubled ESC inside", () => {
+test("escape sequence: bare OSC outside tmux, DCS passthrough with doubled ESC inside", async () => {
 	const osc = `\x1b]1337;SetUserVar=wsstate=${Buffer.from("busy").toString("base64")}\x07`;
-	const busyChunk = (): string | undefined => {
-		const h = loadWsstate();
+	const busyChunk = async (): Promise<string | undefined> => {
+		const h = await loadWsstate();
 		return captureStdout(() => fire(h, "agent_start")).find((c) => c.includes("SetUserVar=wsstate"));
 	};
 
-	withEnv("TMUX", undefined, () => {
-		assert.equal(busyChunk(), osc, "bare OSC 1337 outside tmux");
+	await withEnv("TMUX", undefined, async () => {
+		assert.equal(await busyChunk(), osc, "bare OSC 1337 outside tmux");
 	});
-	withEnv("TMUX", "/tmp/tmux-1000/default,42,0", () => {
+	await withEnv("TMUX", "/tmp/tmux-1000/default,42,0", async () => {
 		// Same wrap as shell/wsstate.sh: \ePtmux; + OSC with every ESC doubled + \e\\
-		assert.equal(busyChunk(), `\x1bPtmux;${osc.replace(/\x1b/g, "\x1b\x1b")}\x1b\\`, "DCS passthrough inside tmux");
+		assert.equal(await busyChunk(), `\x1bPtmux;${osc.replace(/\x1b/g, "\x1b\x1b")}\x1b\\`, "DCS passthrough inside tmux");
 	});
 });

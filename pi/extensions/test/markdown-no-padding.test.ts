@@ -10,13 +10,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Markdown, type MarkdownTheme } from "@earendil-works/pi-tui";
-import * as paddingModule from "../markdown-no-padding.ts";
 import { ORIGINAL_RENDER } from "../markdown-no-padding.ts";
+import { fakeExtensionAPI, loadExtension } from "./pi-fakes.ts";
 
-// Same CJS/ESM default-export interop unwrap as caveman-prompt.test.ts.
-type ExtensionFn = (pi: unknown) => void;
-const defaultExport = (paddingModule as unknown as { default: ExtensionFn | { default: ExtensionFn } }).default;
-const loadExtension: ExtensionFn = typeof defaultExport === "function" ? defaultExport : defaultExport.default;
+/** One more load of the extension, as pi does per session (and per reload). */
+const loadPadding = () => loadExtension("../markdown-no-padding.ts", fakeExtensionAPI().pi);
 
 const id = (text: string) => text;
 const THEME: MarkdownTheme = {
@@ -44,7 +42,7 @@ const render = () => new Markdown(SOURCE, 1, 0, THEME).render(40);
 type Proto = { render(width: number): readonly string[]; [ORIGINAL_RENDER]?: (width: number) => readonly string[] };
 const proto = Markdown.prototype as unknown as Proto;
 
-test("repeated loads install exactly one render wrapper", (t) => {
+test("repeated loads install exactly one render wrapper", async (t) => {
 	const pristine = proto.render;
 	t.after(() => {
 		// The prototype is process-global: leave it as we found it.
@@ -66,7 +64,7 @@ test("repeated loads install exactly one render wrapper", (t) => {
 	};
 	proto.render = spy;
 
-	loadExtension({});
+	await loadPadding();
 	const wrapped = proto.render;
 	assert.notEqual(wrapped, spy, "first load must patch render");
 	assert.equal(proto[ORIGINAL_RENDER], spy, "the original render is stored under the symbol");
@@ -74,7 +72,7 @@ test("repeated loads install exactly one render wrapper", (t) => {
 	assert.ok(textLine(singleLoad)?.startsWith("Some text."), "padding stripped");
 	assert.deepEqual(wrapperFrames, [1], "one wrapper frame after one load");
 
-	for (let i = 0; i < 4; i++) loadExtension({});
+	for (let i = 0; i < 4; i++) await loadPadding();
 	assert.equal(proto.render, wrapped, "later loads must not wrap again");
 	assert.equal(proto[ORIGINAL_RENDER], spy, "stored original must stay the unpatched render");
 	wrapperFrames = [];

@@ -15,12 +15,18 @@ import { BTW_PREAMBLE, PENDING_RESULT_TEXT } from "../lib/btw-context.ts";
 import { NOTHING_TO_FORK } from "../lib/btw-thread.ts";
 import { assistantMessage, fakeRegistry, finish, flush } from "./btw-fakes.ts";
 import { createTestSession, sleep, textStep, toolStep } from "./harness.ts";
+import {
+	fakeExtensionAPI,
+	fakeExtensionCommandContext,
+	fakeModelRegistry,
+	fakeTheme,
+	fakeUI,
+	loadExtension,
+} from "./pi-fakes.ts";
 
 const EXT_DIR = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const BTW = path.join(EXT_DIR, "btw.ts");
 const CAVEMAN = path.join(EXT_DIR, "caveman-prompt.ts");
-
-type ExtensionFn = (pi: unknown) => void;
 
 /** JSON round-trip: typebox symbol keys and undefined fields out, like the wire. */
 const json = (value: unknown) => JSON.parse(JSON.stringify(value));
@@ -41,24 +47,23 @@ async function runBtwWhileToolRuns(extensionPaths: string[]) {
 	const registry = fakeRegistry();
 	const notes: string[] = [];
 	const opened: { component?: any } = {};
-	const ctx = {
+	const ctx = fakeExtensionCommandContext({
 		hasUI: true,
 		cwd: t.session.sessionManager.getCwd(),
 		isProjectTrusted: () => true,
 		model: t.session.model,
 		thinkingLevel: "off",
-		modelRegistry: registry,
+		modelRegistry: fakeModelRegistry({ streamSimple: registry.streamSimple }),
 		sessionManager: t.session.sessionManager,
-		ui: {
-			notify: (message: string) => notes.push(message),
+		ui: fakeUI({
+			notify: (message) => void notes.push(message),
 			custom(factory: any) {
 				const tui = { terminal: { rows: 30, columns: 80 }, requestRender() {} };
-				const theme = { fg: (_c: string, s: string) => s, bold: (s: string) => s, inverse: (s: string) => s };
-				opened.component = factory(tui, theme, {}, () => {});
+				opened.component = factory(tui, fakeTheme(), {}, () => {});
 				return new Promise(() => {}); // stays open
 			},
-		},
-	};
+		}),
+	});
 	const command = t.session.extensionRunner.getCommand("btw");
 	assert.ok(command, "btw.ts registers /btw");
 
@@ -132,12 +137,8 @@ for (const [label, extensionPaths] of [
 
 test("btw.ts registers nothing in a child session", async () => {
 	const { runInChildSession } = await import("../lib/child-context.ts");
-	// Same CJS/ESM default-export interop unwrap as caveman-prompt.test.ts.
-	const mod = (await import("../btw.ts")) as unknown as { default: ExtensionFn | { default: ExtensionFn } };
-	const extension = typeof mod.default === "function" ? mod.default : mod.default.default;
-	const registered: string[] = [];
-	const pi = new Proxy({}, { get: (_t, key) => () => registered.push(String(key)) });
-	await runInChildSession({ kind: "agent", contract: undefined }, async () => extension(pi));
-	assert.deepEqual(registered, []);
+	const api = fakeExtensionAPI();
+	await runInChildSession({ kind: "agent", contract: undefined }, () => loadExtension("../btw.ts", api.pi));
+	assert.deepEqual(api.calls, []);
 	await sleep(0);
 });
