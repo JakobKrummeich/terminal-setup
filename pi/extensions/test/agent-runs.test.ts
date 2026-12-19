@@ -26,10 +26,8 @@ process.env.PI_CODING_AGENT_SESSION_DIR = SESSION_DIR;
 process.env.PI_OFFLINE = "1";
 
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { getModel } from "@earendil-works/pi-ai/compat";
 import { type AgentSessionEvent, initTheme, ModelRuntime, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
-import * as agentDashModule from "../agent-dash.ts";
 import {
 	type AgentRunEvent,
 	appendEvent,
@@ -42,6 +40,15 @@ import {
 } from "../lib/agent-runs.ts";
 import { liveChildren, runChildTool } from "../lib/child-session.ts";
 import { sleep } from "./harness.ts";
+import {
+	fakeExtensionAPI,
+	fakeExtensionContext,
+	fakeModelRegistry,
+	fakeSessionManager,
+	loadExtension,
+	TEST_MODEL,
+	testModel,
+} from "./pi-fakes.ts";
 import { at } from "./assert-helpers.ts";
 
 initTheme(undefined, false);
@@ -280,21 +287,16 @@ test("findSpawnsByLabel: every spawn row for the label (unpruned), each with its
 test("agent-dash writes a session-start row for the main session", async () => {
 	const dir = tempIndexDir();
 	const sessionFile = touchSession(dir, "main.jsonl");
-	const handlers = new Map<string, (event: unknown, ctx: unknown) => void>();
-	const fakePi = { on: (name: string, handler: never) => void handlers.set(name, handler) };
-	// This test dir is ESM but the extension is checked as CJS; unwrap the
-	// interop default like explore.test.ts does.
-	type DashFn = (pi: unknown) => void;
-	const d = (agentDashModule as unknown as { default: DashFn | { default: DashFn } }).default;
-	(typeof d === "function" ? d : d.default)(fakePi);
-	const ctx = {
-		sessionManager: {
+	const api = fakeExtensionAPI();
+	await loadExtension("../agent-dash.ts", api.pi);
+	const ctx = fakeExtensionContext({
+		sessionManager: fakeSessionManager({
 			getSessionDir: () => dir,
 			getSessionId: () => "main-sid-1",
 			getSessionFile: () => sessionFile,
-		},
-	};
-	handlers.get("session_start")!({ type: "session_start", reason: "startup" }, ctx);
+		}),
+	});
+	api.emit("session_start", { type: "session_start", reason: "startup" }, ctx);
 	const events = readRuns(dir);
 	assert.equal(events.length, 1);
 	assert.equal(at(events, 0).event, "session-start");
@@ -304,7 +306,7 @@ test("agent-dash writes a session-start row for the main session", async () => {
 
 // --- child-session writers (real runChildTool, scripted LLM) -----------------
 
-const parentModel = getModel("anthropic", "claude-opus-4-5")!;
+const parentModel = testModel();
 
 /**
  * Fake ExtensionContext with a scripted model stream (explore.test.ts pattern)
@@ -316,7 +318,7 @@ async function makeCtx(spawnerSid: string): Promise<ExtensionContext> {
 		authPath: path.join(dir, "auth.json"),
 		modelsPath: path.join(dir, "models.json"),
 	});
-	runtime.setRuntimeApiKey("anthropic", "test-key-not-used");
+	runtime.setRuntimeApiKey(TEST_MODEL[0], "test-key-not-used");
 	(runtime as unknown as { streamSimple: unknown }).streamSimple = (m: any) => {
 		const stream = createAssistantMessageEventStream();
 		void (async () => {
@@ -346,14 +348,13 @@ async function makeCtx(spawnerSid: string): Promise<ExtensionContext> {
 		})();
 		return stream;
 	};
-	return {
+	return fakeExtensionContext({
 		cwd: dir,
 		model: parentModel,
 		thinkingLevel: "off",
-		modelRegistry: { runtime, find: () => undefined, isUsingOAuth: () => false },
-		ui: { notify: () => {} },
-		sessionManager: { getSessionId: () => spawnerSid },
-	} as unknown as ExtensionContext;
+		modelRegistry: fakeModelRegistry({ runtime }),
+		sessionManager: fakeSessionManager({ getSessionId: () => spawnerSid }),
+	});
 }
 
 /** Child sessions hold open handles; drop them or the test process never exits. */

@@ -28,7 +28,7 @@ process.env.PI_CODING_AGENT_SESSION_DIR = mkdtempSync(path.join(tmpdir(), "pi-wa
 process.env.PI_OFFLINE = "1";
 delete process.env.CONTEXT_CAP_RESERVE;
 
-import { type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent";
+import { initTheme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { ChildView } from "../lib/child-view.ts";
 import { liveChildren } from "../lib/child-session.ts";
@@ -39,6 +39,7 @@ import { BTW_KEY, pickerRow } from "../lib/watch-viewport.ts";
 import { BTW_BANNER, BTW_PLACEHOLDER } from "../lib/btw-chat.ts";
 import { trackChildBtw } from "../lib/btw-child.ts";
 import { assistantMessage, fakeRegistry, finish, flush } from "./btw-fakes.ts";
+import { fakeExtensionContext, fakeModelRegistry, fakeUI } from "./pi-fakes.ts";
 
 initTheme(undefined, false);
 
@@ -139,8 +140,8 @@ const theme = {
 	inverse: (text: string) => text,
 };
 
-/** ctx.modelRegistry of the fake ctx: the footer's isUsingOAuth plus btw's streamSimple. */
-const registry = Object.assign(fakeRegistry(), { isUsingOAuth: () => false });
+/** Behind the fake ctx's modelRegistry: records btw's streamSimple calls. */
+const registry = fakeRegistry();
 
 /** Open the overlay (view when `initial` is set, else the picker) on a fake TUI. */
 function openOverlay(initial: ChildRecord | undefined, rows = ROWS): Overlay {
@@ -154,16 +155,16 @@ function openOverlay(initial: ChildRecord | undefined, rows = ROWS): Overlay {
 	// mode "regular" like pi-tui's TuiMainScreen: the watch only enables its own
 	// wheel reporting there (no render-state API here, so no alt-screen switch).
 	const tui = { mode: "regular", terminal: { rows, columns: WIDTH }, requestRender() {} };
-	const ctx = {
+	const ctx = fakeExtensionContext({
 		cwd: CWD,
-		modelRegistry: registry,
-		ui: {
-			custom(factory: (...args: unknown[]) => Component) {
+		modelRegistry: fakeModelRegistry({ streamSimple: registry.streamSimple }),
+		ui: fakeUI({
+			custom(factory: any) {
 				component = factory(tui, theme, {}, () => closed++);
 				return new Promise(() => {}); // settles on done(); never needed here
 			},
-		},
-	} as unknown as ExtensionContext;
+		}),
+	});
 	// watchOverlay runs synchronously up to ui.custom, so the factory has run on return.
 	void (initial ? openChildView(ctx, initial) : openChildPicker(ctx));
 	assert.ok(component, "ui.custom factory was invoked");

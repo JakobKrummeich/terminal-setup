@@ -18,11 +18,11 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { renderChildResult } from "../lib/child-result.ts";
 import { liveChildren, runChildTool } from "../lib/child-session.ts";
 import type { ChildRecord } from "../lib/child-types.ts";
+import { fakeExtensionContext } from "./pi-fakes.ts";
 
 type Content = Array<{ type: string; text?: string; name?: string }>;
 
@@ -54,7 +54,7 @@ function addChild(id: string, messages: Array<{ role: string; content: Content }
 
 async function resultText(id: string): Promise<string> {
 	const options = { kind: "agent", busyGroup: "child-result-test", excludeTools: [] };
-	const result = await runChildTool({ prompt: "go", resume_id: id }, options, undefined, undefined, {} as ExtensionContext);
+	const result = await runChildTool({ prompt: "go", resume_id: id }, options, undefined, undefined, fakeExtensionContext());
 	assert.equal(result.isError, undefined, JSON.stringify(result.content));
 	return result.content[0]?.text ?? "";
 }
