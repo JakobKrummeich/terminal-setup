@@ -431,6 +431,14 @@ steering/follow-up queues. The runner creates a gitignored `test/node_modules`
 symlink farm into the installed pi, because Node's ESM resolver ignores
 `NODE_PATH`.
 
+Unit tests that need only pi's extension API take it from `test/pi-fakes.ts`:
+`fakeExtensionContext()` (+ `fakeExtensionToolContext()` /
+`fakeExtensionCommandContext()`), `fakeExtensionAPI()` and `loadExtension()`,
+with `TEST_MODEL` / `testModel()` as the one catalog model. The fakes are typed
+literals without a cast, so a pi upgrade that adds a required member fails
+`check.sh`'s typecheck in that one file; an ESLint rule (`no-restricted-syntax`
+in `tools/eslint.config.mjs`) rejects hand-rolled copies in other test files.
+
 `test/` is NOT loaded as an extension: pi discovers `extensions/*.ts` plus
 subdirs that have `index.ts`/`index.js` or a `package.json` with a `pi` field
 (one level, no recursion) — same reason `lib/` is inert. Never add any of those

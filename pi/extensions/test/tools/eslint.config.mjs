@@ -68,6 +68,35 @@ export default tseslint.config(
 			"@typescript-eslint/no-explicit-any": "off",
 		},
 	},
+	// pi API test doubles live in pi-fakes.ts only. WHY: hand-rolled copies broke on every pi
+	// upgrade (01f892c: 94/526 red; e69411d: missing appendUsage) and pushed fake-tolerant
+	// optional chains into production. See
+	// docs/architecture/reviews/2026-12-19-pi-test-doubles-boundary.md
+	{
+		files: TESTS,
+		ignores: ["pi/extensions/test/pi-fakes.ts", "pi/extensions/test/harness.ts"],
+		rules: {
+			"no-restricted-syntax": [
+				"error",
+				{
+					selector: "TSAsExpression TSTypeReference[typeName.name=/^Extension((Tool|Command)?Context|API|UIContext)$/]",
+					message: "Cast to a pi extension type. Use fakeExtensionContext()/fakeExtensionAPI() from pi-fakes.ts.",
+				},
+				{
+					selector: "ObjectExpression > Property[key.name='registerTool']",
+					message: "Hand-rolled ExtensionAPI. Use fakeExtensionAPI() from pi-fakes.ts.",
+				},
+				{
+					selector: "ConditionalExpression[test.left.operator='typeof'][alternate.property.name='default']",
+					message: "Hand-rolled extension loader. Use loadExtension() from pi-fakes.ts.",
+				},
+				{
+					selector: "CallExpression[callee.name='getModel'] > Literal",
+					message: "Literal catalog model. Use testModel() from pi-fakes.ts.",
+				},
+			],
+		},
+	},
 	{
 		files: ["pi/extensions/lib/dashboard-ui/*.js"],
 		languageOptions: { globals: { ...globals.browser } },
