@@ -88,6 +88,23 @@ out="$(PATH="$shim:$PATH" run_install "$home" 2>/dev/null)" || fail "chmod witho
 [ "$(stat -c %a "$home/.bashrc")" = 640 ] || fail "mode changed to $(stat -c %a "$home/.bashrc")"
 assert_no_temp_files "$home"
 
+# ── stat without -c (BSD stat on macOS, where install-pi.sh also runs): warn, hook still installed ──
+# The mode copy is best-effort: a failing stat must neither abort the set -e step
+# (no hook, temp file left behind) nor skip the hook — mktemp's 0600 is safe.
+home="$FIXTURE/bsd-stat"
+shim="$FIXTURE/bsd-stat-bin"
+mkdir -p "$home" "$shim"
+printf '#!/bin/sh\necho "stat: illegal option -- c" >&2\nexit 1\n' > "$shim/stat"
+chmod +x "$shim/stat"
+printf 'export A=1\n' > "$home/.bashrc"
+chmod 640 "$home/.bashrc"
+out="$(PATH="$shim:$PATH" run_install "$home" 2>/dev/null)" || fail "a failing stat must not fail the installer"
+[ "$out" = "$(printf 'WARN: could not copy the mode of %s; it is now 0600\nUPDATED: %s wsstate hook -> %s' \
+    "$home/.bashrc" "$home/.bashrc" "$REPO/shell/wsstate.sh")" ] || fail "expected mode warning then UPDATED, got: $out"
+[ "$(cat "$home/.bashrc")" = "$(printf 'export A=1\n'; expected_block)" ] || fail "hook not installed: $(cat "$home/.bashrc")"
+[ "$(stat -c %a "$home/.bashrc")" = 600 ] || fail "expected mktemp's 0600, got $(stat -c %a "$home/.bashrc")"
+assert_no_temp_files "$home"
+
 # ── final rename fails (bind-mounted .bashrc in a container: EBUSY): warn, never abort ──
 # touch and mktemp succeed there, only mv onto the mount point fails; under set -e
 # that ended the installer without the WARN and left the temp file behind.
