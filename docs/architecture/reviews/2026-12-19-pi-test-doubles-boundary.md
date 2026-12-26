@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-19
 **Scope:** `pi/extensions/test/*.test.ts` (the 25 files listed under Finding), new `pi/extensions/test/pi-fakes.ts`, `pi/extensions/test/harness.ts` and `pi/extensions/test/btw-fakes.ts` (default model only), one `no-restricted-syntax` block in the protected `pi/extensions/test/tools/eslint.config.mjs`, and three optional chains in production: `pi/extensions/lib/child-create.ts:172`, `pi/extensions/lib/child-session.ts:265`, `pi/extensions/lib/child-reopen.ts:122`
-**Status:** Accepted and implemented (steps 1–5 in one change: `pi-fakes.ts` + `pi-fakes.test.ts`, the lint rule, all 25 files migrated, the production optional chains removed).
+**Status:** Adopted — implemented
+Steps 1–5 in one change (`pi-fakes.ts` + `pi-fakes.test.ts`, the lint rule, all 25 files migrated, the production
+optional chains removed): 516f7b2, 14fab3b, d7a48d1, bce55bf, 6879777.
 Deviations: no ratchet directives were ever added, because every file migrated in the same change — the rule was
 first run against the unmigrated tree and fired in exactly the 25 files listed below. `pi-fakes.ts` also exports
 `fakeExtensionToolContext()` / `fakeExtensionCommandContext()` (pi hands tools and commands those subtypes), and the
