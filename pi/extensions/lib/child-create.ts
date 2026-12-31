@@ -191,8 +191,8 @@ function openSessionManager(cwd: string, sessionFile: string | undefined): Sessi
 /**
  * Extension load errors must not stay silent: a child missing e.g. context-cap
  * or the contract injection (subagent.ts) runs with different semantics than the
- * parent and nobody would know. The child still runs — same policy as pi's own
- * startup, which reports load errors and continues.
+ * parent and nobody would know. The child still runs, unlike pi's own startup,
+ * which reports load errors and exits.
  */
 function notifyLoadErrors(
 	ctx: ExtensionContext,
