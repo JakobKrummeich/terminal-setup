@@ -221,27 +221,23 @@ test("PI_CHILD_EXTENSIONS listing a missing path: spawn fails closed — no chil
 });
 
 // notifyLoadErrors in lib/child-create.ts: a listed extension that exists but
-// throws while loading is NOT fail-closed like a missing path — the child runs
-// without it, as pi's own startup does. That trade-off is only acceptable while
-// the user is told: a child silently missing context-cap or the contract
-// injection runs with different semantics than its parent and nobody knows.
-test("PI_CHILD_EXTENSIONS listing an extension that throws on load: the child runs without it and the user is warned", async () => {
+// throws while loading currently does not stop the spawn, unlike a missing path
+// (and unlike pi's own startup, which exits). Only the warning is pinned here:
+// without it a child missing context-cap or the contract injection would run with
+// different semantics than its parent and nobody would know.
+test("PI_CHILD_EXTENSIONS listing an extension that throws on load: the user is warned", async () => {
 	const brokenDir = mkdtempSync(path.join(tmpdir(), "pi-childext-broken-"));
 	const broken = path.join(brokenDir, "broken.ts");
 	writeFileSync(broken, `export default function () { throw new Error("broken-extension-sentinel"); }\n`);
-	process.env.PI_CHILD_EXTENSIONS = `${broken}:${explicitExtension}`;
+	process.env.PI_CHILD_EXTENSIONS = broken;
 	const notices: Array<{ message: string; type: string | undefined }> = [];
-	let tools: string[];
 	try {
-		tools = (
-			await spawnChild(CHILD_OPTIONS, (ctx) => {
-				Object.assign(ctx, { ui: fakeUI({ notify: (message, type) => notices.push({ message, type }) }) });
-			})
-		).tools;
+		await spawnChild(CHILD_OPTIONS, (ctx) => {
+			Object.assign(ctx, { ui: fakeUI({ notify: (message, type) => notices.push({ message, type }) }) });
+		});
 	} finally {
 		delete process.env.PI_CHILD_EXTENSIONS;
 	}
-	assert.ok(tools.includes(MARKER_EXPLICIT), `child did not run with the rest of the set: ${tools.join(", ")}`);
 	const notice = notices[0];
 	assert.ok(notice && notices.length === 1, `expected one load-error warning: ${JSON.stringify(notices)}`);
 	assert.equal(notice.type, "warning");
