@@ -4,7 +4,8 @@
  * the child's agent.transformContext is exactly the context the child's model
  * call received — incl. the child contract that subagent.ts forces into the
  * system prompt — and the finished final answer lands in the since-list.
- * childBtwSource asks with the child's model and session id.
+ * childBtwSource asks with the child's model and session id, and with the
+ * child's OWN settings (images.blockImages, thinkingBudgets, transport).
  */
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -18,8 +19,8 @@ process.env.PI_CODING_AGENT_SESSION_DIR = mkdtempSync(path.join(tmpdir(), "pi-bt
 process.env.PI_OFFLINE = "1";
 
 import { createAssistantMessageEventStream, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
-import { initTheme, ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { BTW_PREAMBLE, buildBtwMessages } from "../lib/btw-context.ts";
+import { initTheme, ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { BTW_PREAMBLE, buildBtwMessages, ForkSnapshot } from "../lib/btw-context.ts";
 import { childBtw, childBtwSource } from "../lib/btw-child.ts";
 import { BtwThread } from "../lib/btw-thread.ts";
 import { liveChildren, runChildTool } from "../lib/child-session.ts";
@@ -121,4 +122,36 @@ test("child snapshot = the child's model context exactly (forced contract incl.)
 		for (const record of liveChildren.values()) record.session.dispose();
 		liveChildren.clear();
 	}
+});
+
+// WHY: thinkingBudgets/transport are optional BtwRequest fields, so dropping one from
+// childBtwSource still compiles; 8273827 / 76e6649 were fixes for exactly these
+// settings. The main source is pinned in btw-main.test.ts; this pins the child's.
+test("childBtwSource: the child's own settings and thinking level reach the request", () => {
+	const settingsManager = SettingsManager.inMemory({
+		images: { blockImages: true },
+		thinkingBudgets: { high: 4321 },
+		transport: "websocket",
+	});
+	const model = testModel();
+	const session = { model, thinkingLevel: "high", sessionManager: { getSessionId: () => "child-sid-7" }, settingsManager };
+	const snapshot = new ForkSnapshot();
+	snapshot.onRequest([{ role: "user", content: [{ type: "text", text: "task" }], timestamp: 1 }]);
+	const registry = fakeRegistry();
+	const source = childBtwSource(registry, { kind: "agent", id: "7", session: session as never }, snapshot);
+
+	assert.equal(source.label, "agent#7");
+	assert.equal(source.modelId(), model.id);
+	const req = source.request();
+	assert.equal(req.registry, registry);
+	assert.deepEqual(
+		{ model: req.model, thinkingLevel: req.thinkingLevel, sessionId: req.sessionId },
+		{ model, thinkingLevel: "high", sessionId: "child-sid-7" },
+	);
+	assert.deepEqual(
+		{ blockImages: req.blockImages, thinkingBudgets: req.thinkingBudgets, transport: req.transport },
+		{ blockImages: true, thinkingBudgets: { high: 4321 }, transport: "websocket" },
+		"the child's settingsManager, not defaults",
+	);
+	assert.deepEqual(req.fork, snapshot.fork(), "the fork is the live snapshot");
 });
